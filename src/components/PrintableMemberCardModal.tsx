@@ -12,6 +12,8 @@ import {
   Droplet,
   ExternalLink,
   FileText,
+  Globe,
+  HeartHandshake,
   Lock,
   Mail,
   MapPin,
@@ -40,6 +42,8 @@ import {
   formatSecureQrVerifyUrl,
   getOrganizationLeadership,
   IdCardPrintPaperMode,
+  resolveIdCardContactLine,
+  resolveIdCardDisplayExtras,
   toBengaliNumber,
 } from '../utils/logic';
 
@@ -121,6 +125,9 @@ interface CardFaceRenderProps {
   resolvedLogo: string;
   qrDataUrl: string;
   consentedBloodGroup: string | null;
+  joinedDate?: string | null;
+  bloodDonorAvailable?: boolean | null;
+  websiteHost?: string | null;
   presidentName: string;
   secretaryName: string;
   officeAddress: string;
@@ -137,8 +144,13 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
       resolvedLogo,
       qrDataUrl,
       consentedBloodGroup,
+      joinedDate,
+      bloodDonorAvailable,
+      websiteHost,
       presidentName,
       secretaryName,
+      hotlineNumber,
+      email,
       onEnlargeQr,
     },
     ref
@@ -154,8 +166,18 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
 
     const displayUnifiedAddress = (card.area || card.presentAddress || '').trim();
     const displayPhone = (card.phone || '').trim();
-    const displayJoined = (card.joinedDate || '').trim();
+    const resolvedJoinedDate =
+      joinedDate !== undefined ? (joinedDate || '').trim() || null : (card.joinedDate || '').trim() || null;
+    const resolvedBloodDonor =
+      bloodDonorAvailable !== undefined
+        ? bloodDonorAvailable
+        : typeof card.isAvailableForBlood === 'boolean'
+        ? card.isAvailableForBlood
+        : null;
     const displayIssueTime = (card.issueTime || '').trim();
+    const displayHotline = (hotlineNumber || '').trim();
+    const displayEmail = (email || '').trim();
+    const displayWebsiteHost = (websiteHost || '').trim() || null;
 
     return (
       <div
@@ -244,162 +266,253 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
         </div>
 
         {/* Main Identity Body */}
-        <div className="px-3 py-2 flex flex-col items-center text-center flex-1 min-h-0">
-          {/* Centered Member Photo & Blood Group Badge */}
-          <div className="relative mb-1 shrink-0">
-            <img
-              src={resolvedPhoto}
-              alt={card.fullName}
-              className="w-16 h-16 rounded-2xl object-cover border-[2.5px] border-emerald-700 shadow-sm bg-slate-100"
-            />
-            {consentedBloodGroup && (
-              <span
-                data-testid="card-blood-group-badge"
-                className="absolute -bottom-1 -right-2 px-1.5 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black shadow-xs flex items-center gap-0.5 border border-white leading-none"
-              >
-                <Droplet className="w-2.5 h-2.5 fill-white" />
-                <span>{consentedBloodGroup}</span>
-              </span>
-            )}
-          </div>
+        <div className="px-3 py-1.5 flex flex-col items-center text-center flex-1 min-h-0 relative overflow-hidden">
+          {/* Subtle Background Gradient & SAUDAS Logo Watermark */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-transparent via-emerald-50/15 to-blue-50/40 pointer-events-none"
+          />
+          <img
+            src={resolvedLogo}
+            alt=""
+            aria-hidden="true"
+            className="absolute bottom-[46px] left-1/2 -translate-x-1/2 w-24 h-24 object-contain opacity-[0.07] pointer-events-none select-none"
+          />
 
-          <h3 className="text-[13px] font-black text-slate-900 leading-tight truncate max-w-full">
-            {card.fullName}
-          </h3>
-          <span className="mt-0.5 px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-900 text-[9.5px] font-bold border border-blue-200 truncate max-w-full leading-tight">
-            {card.designation}
-          </span>
-
-          {/* Rounded Personal Details Information Card */}
-          <div className="w-full mt-1.5 bg-slate-50/90 rounded-xl px-2.5 py-1.5 border border-slate-200 text-left space-y-[2.5px] text-[8.5px] leading-[1.28]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">কার্ড নং:</span>
-              <span className="font-mono font-bold text-slate-900 truncate">{card.cardNumber}</span>
-            </div>
-
-            {displayUnifiedAddress && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 shrink-0">এলাকা / ঠিকানা:</span>
-                <span className="font-semibold text-slate-800 text-right truncate">
-                  {displayUnifiedAddress}
+          <div className="relative z-10 w-full flex flex-col items-center flex-1 min-h-0">
+            {/* Centered Member Photo & Blood Group Badge */}
+            <div className="relative mb-1 shrink-0">
+              <img
+                src={resolvedPhoto}
+                alt={card.fullName}
+                className="w-[60px] h-[60px] rounded-2xl object-cover border-[2.5px] border-emerald-700 shadow-sm bg-slate-100"
+              />
+              {consentedBloodGroup && (
+                <span
+                  data-testid="card-blood-group-badge"
+                  className="absolute -bottom-1 -right-2 px-1.5 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black shadow-xs flex items-center gap-0.5 border border-white leading-none"
+                >
+                  <Droplet className="w-2.5 h-2.5 fill-white" />
+                  <span>{consentedBloodGroup}</span>
                 </span>
-              </div>
-            )}
-
-            {displayPhone && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 shrink-0">মোবাইল:</span>
-                <span className="font-mono font-bold text-slate-900">
-                  {toBengaliNumber(displayPhone)}
-                </span>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">রক্তের গ্রুপ:</span>
-              {consentedBloodGroup ? (
-                <span className="font-bold text-red-700">{consentedBloodGroup}</span>
-              ) : (
-                <span className="text-slate-400">সম্মতি সংরক্ষিত</span>
               )}
             </div>
 
-            {displayJoined && (
+            <h3 className="text-[12.5px] font-black text-slate-900 leading-tight truncate max-w-full">
+              {card.fullName}
+            </h3>
+            <span className="mt-0.5 px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-900 text-[9px] font-bold border border-blue-200 truncate max-w-full leading-tight">
+              {card.designation}
+            </span>
+
+            {/* Rounded Personal Details Information Card */}
+            <div className="w-full mt-1 bg-slate-50/92 rounded-xl px-2.5 py-1 border border-slate-200 text-left space-y-[2px] text-[8.2px] leading-[1.24]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 shrink-0">যোগদান তারিখ:</span>
-                <span className="font-semibold text-slate-800">{formatBengaliDate(displayJoined)}</span>
+                <span className="text-slate-500 shrink-0">কার্ড নং:</span>
+                <span className="font-mono font-bold text-slate-900 truncate">{card.cardNumber}</span>
+              </div>
+
+              {displayUnifiedAddress && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">এলাকা / ঠিকানা:</span>
+                  <span className="font-semibold text-slate-800 text-right truncate">
+                    {displayUnifiedAddress}
+                  </span>
+                </div>
+              )}
+
+              {displayPhone && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">মোবাইল:</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {toBengaliNumber(displayPhone)}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">রক্তের গ্রুপ:</span>
+                {consentedBloodGroup ? (
+                  <span className="font-bold text-red-700">{consentedBloodGroup}</span>
+                ) : (
+                  <span className="text-slate-400">সম্মতি সংরক্ষিত</span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 flex items-center gap-1 shrink-0">
+                  <Calendar className="w-2.5 h-2.5 text-emerald-700" />
+                  ইস্যু তারিখ ও সময়:
+                </span>
+                <span className="font-semibold text-slate-800 text-right truncate">
+                  {formatBengaliDate(card.issueDate)}
+                  {displayIssueTime ? (
+                    <span className="inline-flex items-center gap-0.5 ml-1 text-blue-800">
+                      <Clock className="w-2 h-2" />
+                      {toBengaliNumber(displayIssueTime)}
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">মেয়াদোত্তীর্ণ:</span>
+                <span className="font-bold text-emerald-800">{formatBengaliDate(card.expiryDate)}</span>
+              </div>
+            </div>
+
+            {/* Enlarged QR Code (~24% larger inner QR + quiet zone) & Digital Verification */}
+            <div
+              role={onEnlargeQr ? 'button' : undefined}
+              tabIndex={onEnlargeQr ? 0 : undefined}
+              onClick={onEnlargeQr}
+              onKeyDown={(e) => {
+                if (onEnlargeQr && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  onEnlargeQr();
+                }
+              }}
+              className={`w-full mt-1.5 px-2 py-1.5 rounded-xl bg-gradient-to-r from-emerald-50/95 via-white to-blue-50/95 border border-emerald-300 flex items-center gap-2.5 text-left ${
+                onEnlargeQr ? 'cursor-pointer hover:border-blue-400 transition' : ''
+              }`}
+              aria-label={onEnlargeQr ? 'যাচাইকরণ কিউআর কোড বড় করে দেখুন' : undefined}
+            >
+              <div
+                data-testid="id-card-qr-box"
+                className="w-14 h-14 bg-white rounded-xl p-[3px] border-[1.5px] border-slate-800 shadow-2xs shrink-0 flex items-center justify-center"
+              >
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="সুরক্ষিত ভেরিফিকেশন কিউআর কোড"
+                    data-testid="id-card-qr-image"
+                    className="w-full h-full object-contain"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                ) : (
+                  <QrCode className="w-6 h-6 text-emerald-700" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-[9px] font-black text-blue-950 flex items-center gap-1">
+                  <QrCode className="w-3 h-3 text-emerald-700 shrink-0" />
+                  <span>সুরক্ষিত কিউআর যাচাই</span>
+                </p>
+                <p className="text-[7.4px] text-slate-600 leading-[1.28]">
+                  স্ক্যান করে অফিসিয়াল পোর্টালে সদস্যের পরিচয়, পদবী, ছবি ও কার্ডের বর্তমান বৈধতা যাচাই করুন।
+                </p>
+              </div>
+            </div>
+
+            {/* Joining Date & Blood Donor Availability Strip (Rendered strictly from real data only) */}
+            {(resolvedJoinedDate || resolvedBloodDonor !== null) && (
+              <div
+                data-testid="card-extras-strip"
+                className={`w-full mt-1 grid gap-1.5 ${
+                  resolvedJoinedDate && resolvedBloodDonor !== null ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {resolvedJoinedDate && (
+                  <div
+                    data-testid="card-joined-date-badge"
+                    className="rounded-lg bg-blue-50/90 border border-blue-200/85 px-2 py-[3px] flex items-center justify-center gap-1 text-[7.4px] font-bold text-blue-950 leading-[1.3] min-w-0"
+                  >
+                    <Calendar className="w-2.5 h-2.5 text-blue-700 shrink-0" />
+                    <span className="truncate">যোগদান: {formatBengaliDate(resolvedJoinedDate)}</span>
+                  </div>
+                )}
+
+                {resolvedBloodDonor !== null && (
+                  <div
+                    data-testid="card-blood-donor-badge"
+                    className={`rounded-lg border px-2 py-[3px] flex items-center justify-center gap-1 text-[7.4px] font-bold leading-[1.3] min-w-0 ${
+                      resolvedBloodDonor
+                        ? 'bg-red-50/90 border-red-200/90 text-red-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Droplet
+                      className={`w-2.5 h-2.5 shrink-0 ${
+                        resolvedBloodDonor ? 'text-red-600 fill-red-500/80' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {resolvedBloodDonor ? 'রক্তদাতা: সক্রিয়' : 'রক্তদাতা: অনাগ্রহী'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 flex items-center gap-1 shrink-0">
-                <Calendar className="w-2.5 h-2.5 text-emerald-700" />
-                ইস্যু তারিখ ও সময়:
-              </span>
-              <span className="font-semibold text-slate-800 text-right truncate">
-                {formatBengaliDate(card.issueDate)}
-                {displayIssueTime ? (
-                  <span className="inline-flex items-center gap-0.5 ml-1 text-blue-800">
-                    <Clock className="w-2 h-2" />
-                    {toBengaliNumber(displayIssueTime)}
+            {/* Member Pledge Box (সদস্য অঙ্গীকার বক্স) */}
+            <div
+              data-testid="card-member-pledge-box"
+              className="w-full mt-1 px-2.5 py-1 rounded-xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 via-white/95 to-blue-50/90 text-center"
+            >
+              <p className="text-[7px] font-extrabold tracking-wide text-emerald-700 flex items-center justify-center gap-1 leading-[1.3]">
+                <HeartHandshake className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+                <span>সদস্য অঙ্গীকার</span>
+              </p>
+              <p className="text-[7.8px] font-bold text-blue-950 leading-[1.32]">
+                “মানবতার সেবায়, মানুষের কল্যাণে আমরা অঙ্গীকারবদ্ধ।”
+              </p>
+            </div>
+
+            {/* Compact Official Contact / Website Line */}
+            {(displayWebsiteHost || displayEmail || displayHotline) && (
+              <div
+                data-testid="card-contact-line"
+                className="w-full mt-1 flex items-center justify-center gap-2.5 text-[7px] font-semibold text-slate-600 leading-[1.3] truncate"
+              >
+                {displayWebsiteHost ? (
+                  <span className="inline-flex items-center gap-0.5 text-blue-900 truncate">
+                    <Globe className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+                    <span className="truncate">{displayWebsiteHost}</span>
+                  </span>
+                ) : displayEmail ? (
+                  <span className="inline-flex items-center gap-0.5 text-blue-900 truncate">
+                    <Mail className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+                    <span className="truncate">{displayEmail}</span>
                   </span>
                 ) : null}
-              </span>
-            </div>
+                {displayHotline && (
+                  <span className="inline-flex items-center gap-0.5 text-slate-700 shrink-0">
+                    <Phone className="w-2.5 h-2.5 text-blue-700 shrink-0" />
+                    <span>{toBengaliNumber(displayHotline)}</span>
+                  </span>
+                )}
+              </div>
+            )}
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">মেয়াদোত্তীর্ণ:</span>
-              <span className="font-bold text-emerald-800">{formatBengaliDate(card.expiryDate)}</span>
-            </div>
-          </div>
-
-          {/* QR Code & Digital Verification Section */}
-          <div
-            role={onEnlargeQr ? 'button' : undefined}
-            tabIndex={onEnlargeQr ? 0 : undefined}
-            onClick={onEnlargeQr}
-            onKeyDown={(e) => {
-              if (onEnlargeQr && (e.key === 'Enter' || e.key === ' ')) {
-                e.preventDefault();
-                onEnlargeQr();
-              }
-            }}
-            className={`w-full mt-1.5 px-2 py-1.5 rounded-xl bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-300 flex items-center gap-2 text-left ${
-              onEnlargeQr ? 'cursor-pointer hover:border-blue-400 transition' : ''
-            }`}
-            aria-label={onEnlargeQr ? 'যাচাইকরণ কিউআর কোড বড় করে দেখুন' : undefined}
-          >
-            <div className="w-11 h-11 bg-white rounded-lg p-0.5 border border-slate-800 shrink-0 flex items-center justify-center">
-              {qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt="সুরক্ষিত ভেরিফিকেশন কিউআর কোড"
-                  className="w-full h-full object-contain"
-                  style={{ imageRendering: 'pixelated' }}
-                />
-              ) : (
-                <QrCode className="w-5 h-5 text-emerald-700" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="text-[9px] font-black text-blue-950 flex items-center gap-1">
-                <QrCode className="w-3 h-3 text-emerald-700 shrink-0" />
-                <span>সুরক্ষিত কিউআর যাচাই</span>
-              </p>
-              <p className="text-[7.5px] text-slate-600 leading-tight">
-                স্ক্যান করে অফিসিয়াল পোর্টালে সদস্যের পরিচয়, পদবী, ছবি ও কার্ডের বর্তমান বৈধতা যাচাই করুন।
-              </p>
-            </div>
-          </div>
-
-          {/* Authorized Signatures & Official Seal (Pinned neatly at bottom) */}
-          <div className="w-full mt-auto pt-1.5 border-t border-slate-200 flex items-end justify-between gap-1.5">
-            <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
-              <div>
-                <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
-                  {presidentName}
-                </p>
-                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
-                  <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+            {/* Authorized Signatures & Official Seal (Pinned neatly at bottom) */}
+            <div className="w-full mt-auto pt-1 border-t border-slate-200 flex items-end justify-between gap-1.5">
+              <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
+                <div>
+                  <p className="font-serif italic text-blue-900 font-bold text-[8.2px] leading-none truncate">
                     {presidentName}
                   </p>
-                  <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                  <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                    <p className="font-bold text-[7.3px] text-slate-900 leading-tight truncate">
+                      {presidentName}
+                    </p>
+                    <p className="text-[6.6px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
-                  {secretaryName}
-                </p>
-                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
-                  <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+                <div>
+                  <p className="font-serif italic text-blue-900 font-bold text-[8.2px] leading-none truncate">
                     {secretaryName}
                   </p>
-                  <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                  <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                    <p className="font-bold text-[7.3px] text-slate-900 leading-tight truncate">
+                      {secretaryName}
+                    </p>
+                    <p className="text-[6.6px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="shrink-0">
-              <SaudasOfficialSeal sizeClass="w-10 h-10" />
+              <div className="shrink-0">
+                <SaudasOfficialSeal sizeClass="w-9 h-9" />
+              </div>
             </div>
           </div>
         </div>
@@ -423,6 +536,7 @@ export const IdCardBackFace = React.forwardRef<HTMLDivElement, CardFaceRenderPro
     {
       card,
       resolvedLogo,
+      websiteHost,
       presidentName,
       secretaryName,
       officeAddress,
@@ -474,84 +588,116 @@ export const IdCardBackFace = React.forwardRef<HTMLDivElement, CardFaceRenderPro
       </div>
 
       {/* Back Content Body */}
-      <div className="px-3 py-2 space-y-1.5 text-left flex-1 min-h-0 flex flex-col">
-        {/* SAUDAS Organization Information */}
-        <div className="bg-blue-50/75 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[8.2px] text-slate-700 leading-[1.3]">
-          <p className="font-bold text-blue-950 mb-0.5">সংস্থা পরিচিতি:</p>
-          <p>
-            সাউদাস একটি অলাভজনক সামাজিক উন্নয়ন ও মানবকল্যাণমূলক স্বেচ্ছাসেবী সংগঠন, যা স্বেচ্ছায় রক্তদান, দারিদ্র্য বিমোচন, শিক্ষা ও জরুরি চিকিৎসা সহায়তায় নিয়োজিত।
-          </p>
-        </div>
+      <div className="px-3 py-1.5 text-left flex-1 min-h-0 flex flex-col relative overflow-hidden">
+        {/* Subtle Background Gradient & SAUDAS Logo Watermark */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-transparent via-blue-50/15 to-emerald-50/40 pointer-events-none"
+        />
+        <img
+          src={resolvedLogo}
+          alt=""
+          aria-hidden="true"
+          className="absolute bottom-[46px] left-1/2 -translate-x-1/2 w-24 h-24 object-contain opacity-[0.065] pointer-events-none select-none"
+        />
 
-        {/* Emergency Contact & Central Office */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[8.2px] leading-[1.3]">
-          <p className="font-bold text-emerald-900">কেন্দ্রীয় কার্যালয় ও জরুরি যোগাযোগ:</p>
-          <p className="text-slate-700 flex items-start gap-1.5">
-            <MapPin className="w-3 h-3 text-emerald-700 shrink-0 mt-0.5" />
-            <span className="line-clamp-2">{officeAddress}</span>
-          </p>
-          <p className="text-slate-800 flex items-center gap-1.5 font-semibold">
-            <Phone className="w-3 h-3 text-blue-800 shrink-0" />
-            <span>জরুরি হটলাইন: {toBengaliNumber(hotlineNumber)}</span>
-          </p>
-          <p className="text-slate-700 flex items-center gap-1.5">
-            <Mail className="w-3 h-3 text-emerald-700 shrink-0" />
-            <span className="truncate">{email}</span>
-          </p>
-        </div>
+        <div className="relative z-10 w-full flex-1 min-h-0 flex flex-col justify-between gap-1.5">
+          {/* SAUDAS Organization Information */}
+          <div className="bg-blue-50/80 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[8px] text-slate-700 leading-[1.32]">
+            <p className="font-bold text-blue-950 mb-0.5">সংস্থা পরিচিতি:</p>
+            <p>
+              সাউদাস একটি অলাভজনক সামাজিক উন্নয়ন ও মানবকল্যাণমূলক স্বেচ্ছাসেবী সংগঠন, যা স্বেচ্ছায় রক্তদান, দারিদ্র্য বিমোচন, শিক্ষা ও জরুরি চিকিৎসা সহায়তায় নিয়োজিত।
+            </p>
+          </div>
 
-        {/* Membership Verification Instructions */}
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 text-[8.2px] leading-[1.3] space-y-0.5">
-          <p className="font-bold text-emerald-950">সদস্যপদ ও কার্ড যাচাই নির্দেশনা:</p>
-          <p className="text-emerald-900 font-medium">
-            ইস্যু: {formatBengaliDate(card.issueDate)} • মেয়াদোত্তীর্ণ: {formatBengaliDate(card.expiryDate)}
-          </p>
-          <p className="text-slate-600">
-            সামনের QR কোড স্ক্যান করে অফিসিয়াল পোর্টালে কার্ডের রিয়েল-টাইম বৈধতা (সক্রিয় / স্থগিত / মেয়াদোত্তীর্ণ / বাতিল) যাচাই করুন।
-          </p>
-        </div>
-
-        {/* Member Rights, Responsibilities & Important Rules */}
-        <div className="bg-amber-50/85 border border-amber-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[7.9px] leading-[1.28] text-slate-700">
-          <p className="font-bold text-red-800 flex items-center gap-1 text-[8.2px]">
-            <AlertTriangle className="w-3 h-3 shrink-0" />
-            <span>সদস্যের দায়িত্ব ও গুরুত্বপূর্ণ শর্তাবলি:</span>
-          </p>
-          <ul className="list-disc pl-3.5 space-y-[1.5px]">
-            <li>এই পরিচয়পত্র কেবল নির্ধারিত সদস্যের জন্য প্রযোজ্য এবং হস্তান্তরযোগ্য নয়।</li>
-            <li>সদস্যপদ স্থগিত বা বাতিল হলে কার্ডটি তাৎক্ষণিকভাবে অকার্যকর গণ্য হবে।</li>
-            <li>কার্ড হারিয়ে গেলে অবিলম্বে কেন্দ্রীয় দপ্তর ({toBengaliNumber(hotlineNumber)})-এ জানান।</li>
-          </ul>
-        </div>
-
-        {/* Authorized Signatures & Official Seal (Matched bottom alignment with Front) */}
-        <div className="w-full mt-auto pt-1.5 border-t border-slate-200 flex items-end justify-between gap-1.5">
-          <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
-            <div>
-              <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
-                {presidentName}
+          {/* Emergency Contact & Central Office */}
+          <div className="bg-slate-50/95 border border-slate-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[8px] leading-[1.32]">
+            <p className="font-bold text-emerald-900">কেন্দ্রীয় কার্যালয় ও জরুরি যোগাযোগ:</p>
+            <p className="text-slate-700 flex items-start gap-1.5">
+              <MapPin className="w-3 h-3 text-emerald-700 shrink-0 mt-0.5" />
+              <span className="line-clamp-2">{officeAddress}</span>
+            </p>
+            {hotlineNumber && (
+              <p className="text-slate-800 flex items-center gap-1.5 font-semibold">
+                <Phone className="w-3 h-3 text-blue-800 shrink-0" />
+                <span>জরুরি হটলাইন: {toBengaliNumber(hotlineNumber)}</span>
               </p>
-              <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
-                <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+            )}
+            <p className="text-slate-700 flex items-center gap-1.5">
+              <Mail className="w-3 h-3 text-emerald-700 shrink-0" />
+              <span className="truncate">{email}</span>
+            </p>
+            {websiteHost && (
+              <p className="text-blue-900 flex items-center gap-1.5 font-semibold">
+                <Globe className="w-3 h-3 text-emerald-700 shrink-0" />
+                <span className="truncate">পোর্টাল: {websiteHost}</span>
+              </p>
+            )}
+          </div>
+
+          {/* Membership Verification Instructions */}
+          <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl px-2.5 py-1.5 text-[8px] leading-[1.32] space-y-0.5">
+            <p className="font-bold text-emerald-950">সদস্যপদ ও কার্ড যাচাই নির্দেশনা:</p>
+            <p className="text-emerald-900 font-medium">
+              ইস্যু: {formatBengaliDate(card.issueDate)} • মেয়াদোত্তীর্ণ: {formatBengaliDate(card.expiryDate)}
+            </p>
+            <p className="text-slate-600">
+              সামনের QR কোড স্ক্যান করে অফিসিয়াল পোর্টালে কার্ডের রিয়েল-টাইম বৈধতা (সক্রিয় / স্থগিত / মেয়াদোত্তীর্ণ / বাতিল) যাচাই করুন।
+            </p>
+          </div>
+
+          {/* Member Rights, Responsibilities & Important Rules */}
+          <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[7.8px] leading-[1.3] text-slate-700">
+            <p className="font-bold text-red-800 flex items-center gap-1 text-[8px]">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span>সদস্যের দায়িত্ব ও গুরুত্বপূর্ণ শর্তাবলি:</span>
+            </p>
+            <ul className="list-disc pl-3.5 space-y-[1.5px]">
+              <li>এই পরিচয়পত্র কেবল নির্ধারিত সদস্যের জন্য প্রযোজ্য এবং হস্তান্তরযোগ্য নয়।</li>
+              <li>সদস্যপদ স্থগিত বা বাতিল হলে কার্ডটি তাৎক্ষণিকভাবে অকার্যকর গণ্য হবে।</li>
+              <li>
+                কার্ড হারিয়ে গেলে অবিলম্বে কেন্দ্রীয় দপ্তর
+                {hotlineNumber ? ` (${toBengaliNumber(hotlineNumber)})` : ''}-এ জানান।
+              </li>
+            </ul>
+          </div>
+
+          {/* Member Pledge Affirmation Box on Back Side */}
+          <div className="w-full px-2.5 py-1.5 rounded-xl border border-blue-200/90 bg-gradient-to-r from-blue-50/90 via-white/95 to-emerald-50/90 text-center">
+            <p className="text-[7.8px] font-bold text-emerald-950 leading-[1.32]">
+              “মানবতার সেবায়, মানুষের কল্যাণে আমরা অঙ্গীকারবদ্ধ।”
+            </p>
+          </div>
+
+          {/* Authorized Signatures & Official Seal (Matched bottom alignment with Front) */}
+          <div className="w-full pt-1 border-t border-slate-200 flex items-end justify-between gap-1.5">
+            <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
+              <div>
+                <p className="font-serif italic text-blue-900 font-bold text-[8.2px] leading-none truncate">
                   {presidentName}
                 </p>
-                <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                  <p className="font-bold text-[7.3px] text-slate-900 leading-tight truncate">
+                    {presidentName}
+                  </p>
+                  <p className="text-[6.6px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                </div>
               </div>
-            </div>
-            <div>
-              <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
-                {secretaryName}
-              </p>
-              <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
-                <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+              <div>
+                <p className="font-serif italic text-blue-900 font-bold text-[8.2px] leading-none truncate">
                   {secretaryName}
                 </p>
-                <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                  <p className="font-bold text-[7.3px] text-slate-900 leading-tight truncate">
+                    {secretaryName}
+                  </p>
+                  <p className="text-[6.6px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                </div>
               </div>
             </div>
-          </div>
-          <div className="shrink-0">
-            <SaudasOfficialSeal sizeClass="w-10 h-10" />
+            <div className="shrink-0">
+              <SaudasOfficialSeal sizeClass="w-9 h-9" />
+            </div>
           </div>
         </div>
       </div>
@@ -822,6 +968,12 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
   const { president: currentPresident, secretary: currentSecretary } =
     getOrganizationLeadership(members);
   const consentedBloodGroup = consentFilteredBloodGroup(card.bloodGroup, card.bloodGroupConsent);
+  const displayExtras = resolveIdCardDisplayExtras(card, members, currentMemberProfile);
+  const contactLine = resolveIdCardContactLine({
+    origin: typeof window !== 'undefined' ? window.location.origin : '',
+    email: contactSettings.email,
+    hotlineNumber: contactSettings.hotlineNumber,
+  });
 
   const faceProps: CardFaceRenderProps = {
     card,
@@ -829,11 +981,14 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
     resolvedLogo,
     qrDataUrl,
     consentedBloodGroup,
+    joinedDate: displayExtras.joinedDate,
+    bloodDonorAvailable: displayExtras.bloodDonorAvailable,
+    websiteHost: contactLine.websiteHost,
     presidentName: currentPresident.name,
     secretaryName: currentSecretary.name,
     officeAddress: contactSettings.centralOfficeAddress,
-    hotlineNumber: contactSettings.hotlineNumber,
-    email: contactSettings.email,
+    hotlineNumber: contactLine.hotlineNumber || '',
+    email: contactLine.email || '',
     onEnlargeQr: () => setShowEnlargeQrModal(true),
   };
 

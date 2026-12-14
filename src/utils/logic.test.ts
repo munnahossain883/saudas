@@ -63,6 +63,8 @@ import {
   pdfPointsToMm,
   resolveActiveHomepageBanners,
   resolveConnectionState,
+  resolveIdCardContactLine,
+  resolveIdCardDisplayExtras,
   resolveMemberPhoneVisibilityStatus,
   sanitizePublicDonors,
   shouldResetPhoneApprovalOnPhoneChange,
@@ -3352,6 +3354,82 @@ test('Social Media HTTPS URL Validation & Conditional Footer Social Resolution',
     {
       facebookUrl: 'https://facebook.com/saudas',
       youtubeUrl: 'https://youtube.com/@saudas',
+    }
+  );
+});
+
+test('ID Card Extra Display Fields & Contact Line strictly use real data with zero fake fallbacks', () => {
+  // 1. Both joinedDate & isAvailableForBlood directly on card
+  assert.deepEqual(
+    resolveIdCardDisplayExtras({
+      memberId: 'mem_1',
+      uid: 'uid_1',
+      memberIdCode: 'SAUDAS-2026-001',
+      joinedDate: '2026-02-15',
+      isAvailableForBlood: true,
+    }),
+    { joinedDate: '2026-02-15', bloodDonorAvailable: true }
+  );
+
+  // 2. Fallback read-only lookup from matching member profile (including explicit false willingness)
+  assert.deepEqual(
+    resolveIdCardDisplayExtras(
+      {
+        memberId: 'mem_2',
+        uid: 'uid_2',
+        memberIdCode: 'SAUDAS-2026-002',
+        joinedDate: '',
+      },
+      [
+        {
+          id: 'mem_2',
+          uid: 'uid_2',
+          memberIdCode: 'SAUDAS-2026-002',
+          joinedDate: '2025-11-10',
+          isAvailableForBlood: false,
+        },
+      ]
+    ),
+    { joinedDate: '2025-11-10', bloodDonorAvailable: false }
+  );
+
+  // 3. Strictly returns null (never fake/placeholder values) when absent on both card and member record
+  assert.deepEqual(
+    resolveIdCardDisplayExtras(
+      {
+        memberId: 'mem_missing',
+        uid: 'uid_missing',
+        memberIdCode: 'SAUDAS-2026-999',
+        joinedDate: '   ',
+      },
+      []
+    ),
+    { joinedDate: null, bloodDonorAvailable: null }
+  );
+
+  // 4. Contact/website resolution ignores localhost & preserves public domain + real org contact settings
+  assert.deepEqual(
+    resolveIdCardContactLine({
+      origin: 'http://localhost:3000',
+      email: 'contact@saudas-org.org',
+      hotlineNumber: '01724-120376',
+    }),
+    {
+      websiteHost: null,
+      email: 'contact@saudas-org.org',
+      hotlineNumber: '01724-120376',
+    }
+  );
+  assert.deepEqual(
+    resolveIdCardContactLine({
+      origin: 'https://portal.saudas.org/id-card',
+      email: 'contact@saudas-org.org',
+      hotlineNumber: '01724-120376',
+    }),
+    {
+      websiteHost: 'portal.saudas.org',
+      email: 'contact@saudas-org.org',
+      hotlineNumber: '01724-120376',
     }
   );
 });

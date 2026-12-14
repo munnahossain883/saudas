@@ -759,6 +759,7 @@ export interface MemberIdCardRecord {
   permanentAddress?: string;
   dob?: string;
   joinedDate?: string;
+  isAvailableForBlood?: boolean;
   bloodGroup: BloodGroup;
   bloodGroupConsent: boolean;
   publicContactConsent?: boolean;

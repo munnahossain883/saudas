@@ -3844,6 +3844,96 @@ export function areCardFaceDimensionsValid(
   };
 }
 
+export interface IdCardDisplayExtras {
+  joinedDate: string | null;
+  bloodDonorAvailable: boolean | null;
+}
+
+/**
+ * Resolves optional Joining Date & Blood Donor Availability for Digital ID Card rendering.
+ * Strictly returns null when a field is absent/unset on both card & matching member record
+ * so no placeholder or fabricated data is ever rendered.
+ */
+export function resolveIdCardDisplayExtras(
+  card: Pick<
+    MemberIdCardRecord,
+    'memberId' | 'uid' | 'memberIdCode' | 'joinedDate' | 'isAvailableForBlood'
+  >,
+  members: ReadonlyArray<
+    Pick<Member, 'id' | 'uid' | 'memberIdCode' | 'joinedDate' | 'isAvailableForBlood'>
+  > = [],
+  currentMemberProfile?: Pick<
+    Member,
+    'id' | 'uid' | 'memberIdCode' | 'joinedDate' | 'isAvailableForBlood'
+  > | null
+): IdCardDisplayExtras {
+  const matchPredicate = (
+    m: Pick<Member, 'id' | 'uid' | 'memberIdCode' | 'joinedDate' | 'isAvailableForBlood'>
+  ) =>
+    Boolean(
+      (card.memberId && m.id === card.memberId) ||
+        (card.uid && m.uid && m.uid === card.uid) ||
+        (card.memberIdCode && m.memberIdCode === card.memberIdCode)
+    );
+
+  const matchedMember =
+    (currentMemberProfile && matchPredicate(currentMemberProfile) ? currentMemberProfile : null) ||
+    members.find(matchPredicate) ||
+    null;
+
+  const rawJoined = (card.joinedDate || matchedMember?.joinedDate || '').trim();
+  const joinedDate = rawJoined.length > 0 ? rawJoined : null;
+
+  let bloodDonorAvailable: boolean | null = null;
+  if (typeof card.isAvailableForBlood === 'boolean') {
+    bloodDonorAvailable = card.isAvailableForBlood;
+  } else if (matchedMember && typeof matchedMember.isAvailableForBlood === 'boolean') {
+    bloodDonorAvailable = matchedMember.isAvailableForBlood;
+  }
+
+  return { joinedDate, bloodDonorAvailable };
+}
+
+export interface IdCardContactLine {
+  websiteHost: string | null;
+  email: string | null;
+  hotlineNumber: string | null;
+}
+
+/**
+ * Resolves compact website/contact info for the ID card from live origin & organization settings.
+ * Omits localhost/loopback hostnames so official printed/PDF cards never show local dev addresses.
+ */
+export function resolveIdCardContactLine(params: {
+  origin?: string | null;
+  email?: string | null;
+  hotlineNumber?: string | null;
+}): IdCardContactLine {
+  let websiteHost: string | null = null;
+  const rawOrigin = (params.origin || '').trim();
+  if (rawOrigin) {
+    try {
+      const parsed = new URL(rawOrigin);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        host &&
+        host !== 'localhost' &&
+        host !== '127.0.0.1' &&
+        host.includes('.')
+      ) {
+        websiteHost = parsed.host;
+      }
+    } catch {
+      websiteHost = null;
+    }
+  }
+
+  const email = (params.email || '').trim() || null;
+  const hotlineNumber = (params.hotlineNumber || '').trim() || null;
+  return { websiteHost, email, hotlineNumber };
+}
+
 // ---------------------------------------------------------------------------
 // Member Directory Pagination & Strict HTTPS Social Link Helpers
 // ---------------------------------------------------------------------------
