@@ -23,7 +23,7 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 import { ToastContainer } from '../components/ToastContainer';
 import { useApp } from '../contexts/AppContext';
 import { logoutCurrentUser } from '../services/authService';
-import { toBengaliNumber } from '../utils/logic';
+import { getSafeFooterSocialLinks, toBengaliNumber } from '../utils/logic';
 
 const PRIMARY_NAV = [
   { to: '/', label: 'হোম', exact: true },
@@ -55,6 +55,8 @@ export const MainLayout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const { facebookUrl: safeFacebookUrl, youtubeUrl: safeYoutubeUrl } =
+    getSafeFooterSocialLinks(contactSettings);
 
   const handleLogout = async () => {
     await logoutCurrentUser();
@@ -301,6 +303,55 @@ export const MainLayout: React.FC = () => {
               </p>
               <p>ইমেইল: {contactSettings.email}</p>
             </div>
+            {(safeFacebookUrl || safeYoutubeUrl) && (
+              <div
+                className="flex flex-wrap items-center gap-2.5 pt-2"
+                aria-label="সোশ্যাল মিডিয়া লিংক"
+              >
+                {safeFacebookUrl && (
+                  <a
+                    href={safeFacebookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="footer-social-facebook"
+                    aria-label="SAUDAS ফেসবুক পেজ"
+                    title="SAUDAS ফেসবুক পেজ"
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-[#1877F2] text-slate-200 hover:text-white border border-slate-700 hover:border-[#1877F2] text-xs font-semibold transition"
+                  >
+                    <svg
+                      className="w-4 h-4 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z" />
+                    </svg>
+                    <span>Facebook</span>
+                  </a>
+                )}
+                {safeYoutubeUrl && (
+                  <a
+                    href={safeYoutubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="footer-social-youtube"
+                    aria-label="SAUDAS ইউটিউব চ্যানেল"
+                    title="SAUDAS ইউটিউব চ্যানেল"
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-[#FF0000] text-slate-200 hover:text-white border border-slate-700 hover:border-[#FF0000] text-xs font-semibold transition"
+                  >
+                    <svg
+                      className="w-4 h-4 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                    </svg>
+                    <span>YouTube</span>
+                  </a>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2.5">

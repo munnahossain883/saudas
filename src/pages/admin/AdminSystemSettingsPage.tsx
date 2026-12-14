@@ -7,10 +7,11 @@ import {
   seedOfficialDatabase,
   updateOrganizationSettingsDoc,
 } from '../../services/firestoreService';
-import { toBengaliNumber } from '../../utils/logic';
+import { toBengaliNumber, validateHttpsSocialUrl } from '../../utils/logic';
 
 export const AdminSystemSettingsPage: React.FC = () => {
-  const { contactSettings, isSuperAdmin, isDbSeeded, addToast } = useApp();
+  const { contactSettings, isSuperAdmin, hasPermission, isDbSeeded, addToast } = useApp();
+  const canManageSettings = isSuperAdmin || hasPermission('settings.manage');
 
   const [orgNameBn, setOrgNameBn] = useState(contactSettings.orgNameBn);
   const [orgNameEn, setOrgNameEn] = useState(contactSettings.orgNameEn);
@@ -20,6 +21,7 @@ export const AdminSystemSettingsPage: React.FC = () => {
   const [headerNoticeText, setHeaderNoticeText] = useState(contactSettings.headerNoticeText);
   const [facebookUrl, setFacebookUrl] = useState(contactSettings.facebookUrl || '');
   const [youtubeUrl, setYoutubeUrl] = useState(contactSettings.youtubeUrl || '');
+  const [socialErrors, setSocialErrors] = useState<{ facebookUrl?: string; youtubeUrl?: string }>({});
   const [logoUrl, setLogoUrl] = useState(contactSettings.logoUrl || '');
   const [saving, setSaving] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
@@ -35,14 +37,15 @@ export const AdminSystemSettingsPage: React.FC = () => {
     setFacebookUrl(contactSettings.facebookUrl || '');
     setYoutubeUrl(contactSettings.youtubeUrl || '');
     setLogoUrl(contactSettings.logoUrl || '');
+    setSocialErrors({});
   }, [contactSettings]);
 
-  if (!isSuperAdmin) {
+  if (!canManageSettings) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
         <Settings className="w-8 h-8 text-red-600 mx-auto" />
-        <h1 className="text-lg font-bold text-slate-900">শুধুমাত্র সুপার এডমিনের জন্য সংরক্ষিত</h1>
-        <p className="text-xs text-slate-600">সংস্থার মূল সেটিংস শুধুমাত্র সুপার এডমিন পরিবর্তন করতে পারবেন।</p>
+        <h1 className="text-lg font-bold text-slate-900">অনুমোদিত এডমিনের জন্য সংরক্ষিত</h1>
+        <p className="text-xs text-slate-600">সংস্থার মূল সেটিংস পরিবর্তনের অনুমতি আপনার নেই।</p>
       </div>
     );
   }
@@ -50,6 +53,23 @@ export const AdminSystemSettingsPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || uploadBusy) return;
+
+    const fbCheck = validateHttpsSocialUrl(facebookUrl, 'ফেসবুক পেজ লিংক');
+    const ytCheck = validateHttpsSocialUrl(youtubeUrl, 'ইউটিউব চ্যানেল লিংক');
+    if (!fbCheck.valid || !ytCheck.valid) {
+      setSocialErrors({
+        facebookUrl: fbCheck.valid ? undefined : fbCheck.error,
+        youtubeUrl: ytCheck.valid ? undefined : ytCheck.error,
+      });
+      addToast({
+        type: 'error',
+        title: 'অবৈধ সোশ্যাল মিডিয়া URL',
+        message: fbCheck.error || ytCheck.error || 'কেবলমাত্র বৈধ HTTPS URL অনুমোদিত।',
+      });
+      return;
+    }
+
+    setSocialErrors({});
     setSaving(true);
     try {
       const next = {
@@ -59,8 +79,8 @@ export const AdminSystemSettingsPage: React.FC = () => {
         hotlineNumber: hotlineNumber.trim(),
         email: email.trim(),
         headerNoticeText: headerNoticeText.trim(),
-        facebookUrl: facebookUrl.trim(),
-        youtubeUrl: youtubeUrl.trim(),
+        facebookUrl: fbCheck.normalizedUrl,
+        youtubeUrl: ytCheck.normalizedUrl,
         logoUrl: logoUrl.trim(),
       };
       await updateOrganizationSettingsDoc(next);
@@ -94,7 +114,7 @@ export const AdminSystemSettingsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">সংস্থা ও সিস্টেম সেটিংস</h1>
         <p className="text-xs text-slate-500">
-          কেন্দ্রীয় কার্যালয়ের ঠিকানা, হটলাইন নম্বর, হেডার বার্তা এবং ডাটাবেজ পরিচালনা।
+          কেন্দ্রীয় কার্যালয়ের ঠিকানা, হটলাইন নম্বর, সোশ্যাল মিডিয়া লিংক, হেডার বার্তা এবং ডাটাবেজ পরিচালনা।
         </p>
       </div>
 
@@ -166,27 +186,60 @@ export const AdminSystemSettingsPage: React.FC = () => {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">ফেসবুক পেজ লিংক</label>
-            <input
-              type="url"
-              value={facebookUrl}
-              onChange={(e) => setFacebookUrl(e.target.value)}
-              placeholder="https://facebook.com/..."
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-            />
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="settings-facebook-url" className="block text-xs font-bold text-slate-700 mb-1.5">
+                ফেসবুক পেজ URL (Facebook Page URL)
+              </label>
+              <input
+                id="settings-facebook-url"
+                type="text"
+                inputMode="url"
+                value={facebookUrl}
+                onChange={(e) => {
+                  setFacebookUrl(e.target.value);
+                  if (socialErrors.facebookUrl) {
+                    setSocialErrors((prev) => ({ ...prev, facebookUrl: undefined }));
+                  }
+                }}
+                placeholder="https://www.facebook.com/saudas"
+                className={`w-full px-3.5 py-2 rounded-xl border text-sm ${
+                  socialErrors.facebookUrl ? 'border-red-400 bg-red-50/40' : 'border-slate-200'
+                }`}
+              />
+              {socialErrors.facebookUrl && (
+                <p className="text-[11px] text-red-600 mt-1 font-medium">{socialErrors.facebookUrl}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-youtube-url" className="block text-xs font-bold text-slate-700 mb-1.5">
+                ইউটিউব চ্যানেল URL (YouTube Channel URL)
+              </label>
+              <input
+                id="settings-youtube-url"
+                type="text"
+                inputMode="url"
+                value={youtubeUrl}
+                onChange={(e) => {
+                  setYoutubeUrl(e.target.value);
+                  if (socialErrors.youtubeUrl) {
+                    setSocialErrors((prev) => ({ ...prev, youtubeUrl: undefined }));
+                  }
+                }}
+                placeholder="https://www.youtube.com/@saudas"
+                className={`w-full px-3.5 py-2 rounded-xl border text-sm ${
+                  socialErrors.youtubeUrl ? 'border-red-400 bg-red-50/40' : 'border-slate-200'
+                }`}
+              />
+              {socialErrors.youtubeUrl && (
+                <p className="text-[11px] text-red-600 mt-1 font-medium">{socialErrors.youtubeUrl}</p>
+              )}
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">ইউটিউব চ্যানেল লিংক</label>
-            <input
-              type="url"
-              value={youtubeUrl}
-              onChange={(e) => setYoutubeUrl(e.target.value)}
-              placeholder="https://youtube.com/..."
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-          </div>
+          <p className="text-[11px] text-slate-500">
+            কেবলমাত্র বৈধ HTTPS লিংক (https://...) অনুমোদিত। কোনো URL খালি রাখলে ফুটারে সেই আইকন প্রদর্শিত হবে না।
+          </p>
         </div>
 
         <ImageUploadField
@@ -213,25 +266,28 @@ export const AdminSystemSettingsPage: React.FC = () => {
       </form>
 
       {/* Database Seeding Utility */}
-      <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <p className="text-sm font-bold flex items-center gap-2">
-            <Database className="w-4 h-4 text-emerald-400" />
-            <span>অফিসিয়াল প্রাথমিক ডাটাবেজ সিডিং</span>
-          </p>
-          <p className="text-xs text-slate-300">
-            বর্তমান অবস্থা: {isDbSeeded ? 'Firestore ডাটাবেজে সদস্য ও তথ্য সক্রিয় রয়েছে।' : 'ডাটাবেজ এখনো সিড করা হয়নি।'}
-          </p>
+      {isSuperAdmin && (
+        <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-sm font-bold flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-400" />
+              <span>অফিসিয়াল প্রাথমিক ডাটাবেজ সিডিং</span>
+            </p>
+            <p className="text-xs text-slate-300">
+              বর্তমান অবস্থা: {isDbSeeded ? 'Firestore ডাটাবেজে সদস্য ও তথ্য সক্রিয় রয়েছে।' : 'ডাটাবেজ এখনো সিড করা হয়নি।'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSeed}
+            disabled={seeding}
+            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer shrink-0"
+          >
+            {seeding ? 'প্রসেসিং...' : 'ডাটাবেজ সিড / যাচাই করুন'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleSeed}
-          disabled={seeding}
-          className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer shrink-0"
-        >
-          {seeding ? 'প্রসেসিং...' : 'ডাটাবেজ সিড / যাচাই করুন'}
-        </button>
-      </div>
+      )}
     </div>
   );
 };
+

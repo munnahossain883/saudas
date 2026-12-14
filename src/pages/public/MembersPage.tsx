@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { collection, DocumentData, QueryDocumentSnapshot, query, where } from 'firebase/firestore';
-import { Droplet, Loader2, MapPin, Search, ShieldCheck, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  collection,
+  DocumentData,
+  orderBy,
+  QueryDocumentSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import { Droplet, MapPin, Search, ShieldCheck, Users } from 'lucide-react';
 import { EmptyState } from '../../components/EmptyState';
 import { MemberAvatar } from '../../components/MemberAvatar';
 import { MemberContactActions } from '../../components/MemberContactActions';
@@ -12,8 +19,10 @@ import { useFirestoreCursorPagination } from '../../hooks/useFirestoreCursorPagi
 import { db } from '../../lib/firebase';
 import { BloodGroup, Member } from '../../types';
 import {
+  computeTotalPages,
   filterMembers,
   getVisibleMemberPhone,
+  MEMBERS_PER_PAGE,
   paginateItems,
   toBengaliNumber,
 } from '../../utils/logic';
@@ -66,7 +75,8 @@ export const MembersPage: React.FC = () => {
   >('all');
   const [bloodGroupFilter, setBloodGroupFilter] = useState<string>('all');
   const [areaFilter, setAreaFilter] = useState<string>('all');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [filteredPage, setFilteredPage] = useState(1);
+  const directoryTopRef = useRef<HTMLDivElement | null>(null);
 
   const hasActiveFilter = Boolean(
     searchQuery.trim() ||
@@ -83,34 +93,45 @@ export const MembersPage: React.FC = () => {
   }, [hasActiveFilter, ensureModulesLoaded]);
 
   const approvedMembersQuery = useMemo(
+    () =>
+      query(
+        collection(db, 'members_public'),
+        where('status', '==', 'approved'),
+        orderBy('serialNo', 'asc')
+      ),
+    []
+  );
+
+  const approvedMembersFallbackQuery = useMemo(
     () => query(collection(db, 'members_public'), where('status', '==', 'approved')),
     []
   );
 
-  // True Firestore cursor pagination (20 docs per batch via limit(20) + startAfter())
+  // True Firestore cursor pagination (20 docs per page via limit(20) + startAfter())
   const cursorPaged = useFirestoreCursorPagination<Member>({
     moduleKey: 'members',
     enabled: !hasActiveFilter,
-    pageSize: 20,
+    pageSize: MEMBERS_PER_PAGE,
     baseQuery: approvedMembersQuery,
+    fallbackQueryWithoutOrderBy: approvedMembersFallbackQuery,
     mapDoc: mapPublicMemberSnapshot,
     resetKey: 'approved_members_cursor',
   });
 
-  const sortedCursorItems = useMemo(() => {
-    const copy = [...cursorPaged.items];
+  const sortedPageItems = useMemo(() => {
+    const copy = [...cursorPaged.pageItems];
     copy.sort((a, b) => (a.serialNo || 9999) - (b.serialNo || 9999));
     return copy;
-  }, [cursorPaged.items]);
+  }, [cursorPaged.pageItems]);
 
   const uniqueAreas = useMemo(() => {
-    const source = members.length > 0 ? members : sortedCursorItems;
+    const source = members.length > 0 ? members : sortedPageItems;
     const set = new Set<string>();
     source
       .filter((m) => m.status === 'approved' && m.area)
       .forEach((m) => set.add(m.area.split(',')[0].trim()));
     return Array.from(set).sort();
-  }, [members, sortedCursorItems]);
+  }, [members, sortedPageItems]);
 
   const filtered = useMemo(
     () =>
@@ -125,23 +146,59 @@ export const MembersPage: React.FC = () => {
   );
 
   const paginatedFiltered = useMemo(
-    () => paginateItems(filtered, currentPage, 20),
-    [filtered, currentPage]
+    () => paginateItems(filtered, filteredPage, MEMBERS_PER_PAGE),
+    [filtered, filteredPage]
   );
 
   const handleFilterChange = (fn: () => void) => {
     fn();
-    setCurrentPage(1);
+    setFilteredPage(1);
+  };
+
+  const scrollToDirectoryTop = () => {
+    if (typeof window !== 'undefined' && directoryTopRef.current) {
+      directoryTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    if (hasActiveFilter) {
+      setFilteredPage(nextPage);
+      scrollToDirectoryTop();
+      return;
+    }
+    void cursorPaged.goToPage(nextPage).then(() => {
+      scrollToDirectoryTop();
+    });
   };
 
   const isLoading = hasActiveFilter
     ? Boolean(loadingData || moduleLoading.members)
-    : Boolean(cursorPaged.loadingInitial && sortedCursorItems.length === 0);
+    : Boolean(
+        (cursorPaged.loadingInitial && sortedPageItems.length === 0) || cursorPaged.loadingPage
+      );
 
-  const displayedMembers = hasActiveFilter ? paginatedFiltered.items : sortedCursorItems;
+  const displayedMembers = hasActiveFilter ? paginatedFiltered.items : sortedPageItems;
+
+  const totalDirectoryItems =
+    cursorPaged.exactTotalCount !== null
+      ? cursorPaged.exactTotalCount
+      : Math.max(approvedMembersCount, cursorPaged.knownMinTotal, sortedPageItems.length);
+
+  const cursorTotalPages =
+    cursorPaged.exactTotalCount !== null
+      ? computeTotalPages(cursorPaged.exactTotalCount, MEMBERS_PER_PAGE)
+      : Math.max(
+          computeTotalPages(totalDirectoryItems, MEMBERS_PER_PAGE),
+          cursorPaged.currentPage + (cursorPaged.currentPageHasMore ? 1 : 0)
+        );
+
+  const activePage = hasActiveFilter ? paginatedFiltered.currentPage : cursorPaged.currentPage;
+  const activeTotalPages = hasActiveFilter ? paginatedFiltered.totalPages : cursorTotalPages;
+  const activeTotalItems = hasActiveFilter ? paginatedFiltered.totalItems : totalDirectoryItems;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div ref={directoryTopRef} className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-emerald-700">অনুমোদিত সদস্য ডিরেক্টরি</p>
@@ -152,7 +209,7 @@ export const MembersPage: React.FC = () => {
             সদস্যের ব্যক্তিগত গোপনীয়তা রক্ষার্থে শুধুমাত্র সম্মতি প্রদানকারী ও অ্যাডমিন অনুমোদিত সদস্যদের যোগাযোগ নম্বর প্রদর্শিত হয়।
           </p>
         </div>
-        <div className="text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3.5 py-2 rounded-xl tabular-nums">
+        <div className="text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3.5 py-2 rounded-xl tabular-nums shrink-0">
           {hasActiveFilter ? (
             <>
               ফিল্টারকৃত সদস্য: <strong className="text-slate-900">{toBengaliNumber(filtered.length)} জন</strong>
@@ -160,9 +217,7 @@ export const MembersPage: React.FC = () => {
           ) : (
             <>
               মোট অনুমোদিত সদস্য:{' '}
-              <strong className="text-slate-900">
-                {toBengaliNumber(Math.max(approvedMembersCount, sortedCursorItems.length))} জন
-              </strong>
+              <strong className="text-slate-900">{toBengaliNumber(totalDirectoryItems)} জন</strong>
             </>
           )}
         </div>
@@ -305,39 +360,15 @@ export const MembersPage: React.FC = () => {
             })}
           </div>
 
-          {hasActiveFilter ? (
-            <Pagination
-              currentPage={paginatedFiltered.currentPage}
-              totalPages={paginatedFiltered.totalPages}
-              totalItems={paginatedFiltered.totalItems}
-              onPageChange={setCurrentPage}
-            />
-          ) : (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-slate-600">
-              <span className="tabular-nums">
-                প্রদর্শিত হয়েছে: {toBengaliNumber(sortedCursorItems.length)} জন (সর্বমোট{' '}
-                {toBengaliNumber(Math.max(approvedMembersCount, sortedCursorItems.length))} জন)
-              </span>
-              {cursorPaged.hasMore && (
-                <button
-                  type="button"
-                  onClick={() => void cursorPaged.loadMore()}
-                  disabled={cursorPaged.loadingMore}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition"
-                >
-                  {cursorPaged.loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>
-                    {cursorPaged.loadingMore
-                      ? 'লোড হচ্ছে...'
-                      : 'আরও ২০ জন সদস্য দেখুন'}
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
+          <Pagination
+            currentPage={activePage}
+            totalPages={activeTotalPages}
+            totalItems={activeTotalItems}
+            loading={cursorPaged.loadingPage}
+            onPageChange={handlePageChange}
+          />
         </>
       )}
     </div>
   );
 };
-

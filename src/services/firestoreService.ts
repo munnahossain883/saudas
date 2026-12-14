@@ -88,6 +88,7 @@ import {
   isSafeBannerDestinationUrl,
   normalizeGalleryItem,
   resolveIdCardVerificationValidityStatus,
+  validateHttpsSocialUrl,
 } from '../utils/logic';
 
 export type { AdminRoleEntry };
@@ -2370,6 +2371,15 @@ export async function saveDesignationAndSyncMembers(params: {
 
 export async function updateOrganizationSettingsDoc(settings: SiteContactSettings): Promise<void> {
   try {
+    const fbCheck = validateHttpsSocialUrl(settings.facebookUrl, 'ফেসবুক পেজ লিংক');
+    if (!fbCheck.valid) {
+      throw new Error(fbCheck.error || 'অবৈধ ফেসবুক URL।');
+    }
+    const ytCheck = validateHttpsSocialUrl(settings.youtubeUrl, 'ইউটিউব চ্যানেল লিংক');
+    if (!ytCheck.valid) {
+      throw new Error(ytCheck.error || 'অবৈধ ইউটিউব URL।');
+    }
+
     await setDoc(doc(db, 'organization_settings', 'main'), {
       orgNameBn: clamp(settings.orgNameBn, 200),
       orgNameEn: clamp(settings.orgNameEn || 'SAUDAS', 200),
@@ -2378,13 +2388,16 @@ export async function updateOrganizationSettingsDoc(settings: SiteContactSetting
       email: clamp(settings.email, 150),
       headerNoticeText: clamp(settings.headerNoticeText || '', 300),
       logoUrl: assertCleanMediaUrl(settings.logoUrl, 'প্রতিষ্ঠানের লোগো'),
-      facebookUrl: clamp(settings.facebookUrl || '', 300),
-      youtubeUrl: clamp(settings.youtubeUrl || '', 300),
+      facebookUrl: clamp(fbCheck.normalizedUrl, 300),
+      youtubeUrl: clamp(ytCheck.normalizedUrl, 300),
       updatedAt: serverTimestamp(),
     });
     cacheService.recordWrite(1);
     notifyMutationInvalidation('settings_update');
   } catch (error) {
+    if (error instanceof Error && (error.message.includes('HTTPS') || error.message.includes('URL'))) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, 'organization_settings/main');
   }
 }

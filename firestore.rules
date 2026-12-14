@@ -898,6 +898,10 @@ service cloud.firestore {
         (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 2000));
     }
 
+    function isValidHttpsOrEmptyUrl(url) {
+      return url is string && url.size() <= 300 && (url == '' || url.matches('^https://[^\\s]+\\.[^\\s]+$'));
+    }
+
     function isValidOrganizationSetting(data) {
       return data.keys().hasAll(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email']) &&
         data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
@@ -908,8 +912,8 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
         (!('headerNoticeText' in data) || (data.headerNoticeText is string && data.headerNoticeText.size() <= 300)) &&
         (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 150000)) &&
-        (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300)) &&
-        (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 300));
+        (!('facebookUrl' in data) || isValidHttpsOrEmptyUrl(data.facebookUrl)) &&
+        (!('youtubeUrl' in data) || isValidHttpsOrEmptyUrl(data.youtubeUrl));
     }
 
     // ---------------------------------------------------------
@@ -1308,7 +1312,7 @@ service cloud.firestore {
     match /organization_settings/{docId} {
       allow get: if isValidId(docId);
       allow list: if false;
-      allow create, update: if isSuperAdmin() && isValidId(docId) && isValidOrganizationSetting(incoming());
+      allow create, update: if (isSuperAdmin() || hasAdminPermission('settings.manage')) && isValidId(docId) && isValidOrganizationSetting(incoming());
       allow delete: if false;
     }
   }

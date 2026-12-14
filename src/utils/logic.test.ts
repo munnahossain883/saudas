@@ -14,6 +14,7 @@ import {
   buildBloodRequestIdCode,
   buildIdCardNumber,
   buildIdCardPrintPageCss,
+  buildPaginationItems,
   buildWhatsAppChatUrl,
   calculateFinancialSummary,
   canActivateAnotherBanner,
@@ -24,6 +25,7 @@ import {
   canManageMembers,
   canMemberAccessOwnIdCard,
   computeA4SheetCardPlacements,
+  computeTotalPages,
   consentFilteredBloodGroup,
   convertBengaliDigitsToEnglish,
   CR80_CARD_SPEC,
@@ -42,6 +44,7 @@ import {
   getBannerObjectPositionClass,
   getGalleryCategoryLabelBn,
   getPhoneVisibilityStatusLabelBn,
+  getSafeFooterSocialLinks,
   getStatusLabelBn,
   getVisibleMemberPhone,
   getVisibleVerificationWhatsAppUrl,
@@ -50,6 +53,7 @@ import {
   isExternalDestinationUrl,
   isSafeBannerDestinationUrl,
   MAX_ACTIVE_HOMEPAGE_BANNERS,
+  MEMBERS_PER_PAGE,
   mmToPdfPoints,
   normalizeGalleryItem,
   normalizePhone,
@@ -63,6 +67,7 @@ import {
   sanitizePublicDonors,
   shouldResetPhoneApprovalOnPhoneChange,
   toBengaliNumber,
+  validateHttpsSocialUrl,
 } from './logic';
 import { buildMemberIdCardPdf } from './idCardPdf';
 import {
@@ -3287,11 +3292,66 @@ test('buildMemberIdCardPdf outputs strictly 2 Portrait CR80 pages (53.98 x 85.60
   assert.match(a4Raw, /\/I1\s+\d+\s+0\s+R/);
 });
 
+test('Member Directory Pagination: total pages (20 per page) and numbered page items calculation', () => {
+  assert.equal(MEMBERS_PER_PAGE, 20);
+  assert.equal(computeTotalPages(0, 20), 1);
+  assert.equal(computeTotalPages(20, 20), 1);
+  assert.equal(computeTotalPages(21, 20), 2);
+  assert.equal(computeTotalPages(74, 20), 4);
+  assert.equal(computeTotalPages(75, 20), 4);
+  assert.equal(computeTotalPages(100, 20), 5);
 
+  // <= 7 pages renders all page numbers sequentially without gaps
+  assert.deepEqual(buildPaginationItems(1, 4), [1, 2, 3, 4]);
+  assert.deepEqual(buildPaginationItems(3, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(buildPaginationItems(4, 7), [1, 2, 3, 4, 5, 6, 7]);
 
+  // > 7 pages collapses gaps cleanly without replacing single missing page with ellipsis
+  assert.deepEqual(buildPaginationItems(1, 10), [1, 2, 'ellipsis', 10]);
+  assert.deepEqual(buildPaginationItems(3, 10), [1, 2, 3, 4, 'ellipsis', 10]);
+  assert.deepEqual(buildPaginationItems(5, 10), [1, 'ellipsis', 4, 5, 6, 'ellipsis', 10]);
+  assert.deepEqual(buildPaginationItems(10, 10), [1, 'ellipsis', 9, 10]);
+});
 
+test('Social Media HTTPS URL Validation & Conditional Footer Social Resolution', () => {
+  // Valid HTTPS URLs accepted
+  const fbOk = validateHttpsSocialUrl('https://www.facebook.com/saudas.org', 'ফেসবুক পেজ লিংক');
+  assert.equal(fbOk.valid, true);
+  assert.equal(fbOk.normalizedUrl, 'https://www.facebook.com/saudas.org');
 
+  const ytOk = validateHttpsSocialUrl('https://youtube.com/@saudas', 'ইউটিউব চ্যানেল লিংক');
+  assert.equal(ytOk.valid, true);
+  assert.equal(ytOk.normalizedUrl, 'https://youtube.com/@saudas');
 
+  // Empty URL allowed (admin clearing link hides icon in footer)
+  const emptyOk = validateHttpsSocialUrl('   ', 'ফেসবুক পেজ লিংক');
+  assert.equal(emptyOk.valid, true);
+  assert.equal(emptyOk.normalizedUrl, '');
 
+  // Insecure HTTP, javascript:, localhost, malformed URLs rejected
+  assert.equal(validateHttpsSocialUrl('http://facebook.com/saudas', 'ফেসবুক').valid, false);
+  assert.equal(validateHttpsSocialUrl('javascript:alert(1)', 'ফেসবুক').valid, false);
+  assert.equal(validateHttpsSocialUrl('facebook.com/saudas', 'ফেসবুক').valid, false);
+  assert.equal(validateHttpsSocialUrl('https://localhost/test', 'ফেসবুক').valid, false);
+  assert.equal(validateHttpsSocialUrl('https://fb.com/my page', 'ফেসবুক').valid, false);
 
-
+  // Footer conditional visibility
+  assert.deepEqual(
+    getSafeFooterSocialLinks({ facebookUrl: '', youtubeUrl: 'https://youtube.com/@saudas' }),
+    { facebookUrl: null, youtubeUrl: 'https://youtube.com/@saudas' }
+  );
+  assert.deepEqual(
+    getSafeFooterSocialLinks({ facebookUrl: 'http://insecure.com', youtubeUrl: '' }),
+    { facebookUrl: null, youtubeUrl: null }
+  );
+  assert.deepEqual(
+    getSafeFooterSocialLinks({
+      facebookUrl: 'https://facebook.com/saudas',
+      youtubeUrl: 'https://youtube.com/@saudas',
+    }),
+    {
+      facebookUrl: 'https://facebook.com/saudas',
+      youtubeUrl: 'https://youtube.com/@saudas',
+    }
+  );
+});

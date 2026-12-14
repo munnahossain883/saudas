@@ -256,5 +256,18 @@ test('Firestore Rules - Dirty Dozen Invariants Verification', () => {
     rulesContent,
     /function isValidOrganizationSetting\(data\)[\s\S]*'logoUrl'[\s\S]*data\.logoUrl is string && data\.logoUrl\.size\(\) <= 150000/
   );
-});
 
+  // #31 Social Media Links strictly enforce HTTPS (or empty) and authorized settings.manage permission
+  assert.match(
+    rulesContent,
+    /function isValidHttpsOrEmptyUrl\(url\)[\s\S]*https:\/\//
+  );
+  assert.match(
+    rulesContent,
+    /function isValidOrganizationSetting\(data\)[\s\S]*isValidHttpsOrEmptyUrl\(data\.facebookUrl\)[\s\S]*isValidHttpsOrEmptyUrl\(data\.youtubeUrl\)/
+  );
+  assert.match(
+    rulesContent,
+    /match \/organization_settings\/\{docId\}[\s\S]*hasAdminPermission\('settings\.manage'\)/
+  );
+});

@@ -3844,10 +3844,104 @@ export function areCardFaceDimensionsValid(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Member Directory Pagination & Strict HTTPS Social Link Helpers
+// ---------------------------------------------------------------------------
 
+export const MEMBERS_PER_PAGE = 20;
 
+export function computeTotalPages(totalItems: number, pageSize = MEMBERS_PER_PAGE): number {
+  const safeSize = Math.max(1, Math.floor(pageSize));
+  const safeTotal = Math.max(0, Math.floor(totalItems));
+  return Math.max(1, Math.ceil(safeTotal / safeSize));
+}
 
+export function buildPaginationItems(
+  currentPage: number,
+  totalPages: number
+): (number | 'ellipsis')[] {
+  const safeTotal = Math.max(1, Math.floor(totalPages));
+  const safeCurrent = Math.min(Math.max(1, Math.floor(currentPage)), safeTotal);
 
+  if (safeTotal <= 7) {
+    return Array.from({ length: safeTotal }, (_, idx) => idx + 1);
+  }
 
+  const anchors = new Set<number>([1, safeTotal]);
+  for (let p = safeCurrent - 1; p <= safeCurrent + 1; p += 1) {
+    if (p >= 1 && p <= safeTotal) anchors.add(p);
+  }
 
+  const sorted = Array.from(anchors).sort((a, b) => a - b);
+  const result: (number | 'ellipsis')[] = [];
 
+  for (let i = 0; i < sorted.length; i += 1) {
+    const page = sorted[i];
+    const prev = i > 0 ? sorted[i - 1] : null;
+    if (prev !== null) {
+      const gap = page - prev;
+      if (gap === 2) {
+        result.push(prev + 1);
+      } else if (gap > 2) {
+        result.push('ellipsis');
+      }
+    }
+    result.push(page);
+  }
+
+  return result;
+}
+
+export function validateHttpsSocialUrl(
+  rawUrl?: string | null,
+  labelBn = 'সোশ্যাল মিডিয়া লিংক'
+): { valid: boolean; normalizedUrl: string; error?: string } {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: true, normalizedUrl: '' };
+  }
+  if (trimmed.length > 300) {
+    return {
+      valid: false,
+      normalizedUrl: trimmed,
+      error: `${labelBn} সর্বোচ্চ ৩০০ অক্ষরের মধ্যে হতে হবে।`,
+    };
+  }
+  if (/\s/.test(trimmed)) {
+    return {
+      valid: false,
+      normalizedUrl: trimmed,
+      error: `${labelBn}-এ কোনো ফাঁকা স্থান (space) থাকা যাবে না।`,
+    };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:' || !host || !host.includes('.') || host === 'localhost') {
+      return {
+        valid: false,
+        normalizedUrl: trimmed,
+        error: `${labelBn} অবশ্যই বৈধ HTTPS URL (যেমন: https://...) হতে হবে।`,
+      };
+    }
+    return { valid: true, normalizedUrl: parsed.toString() };
+  } catch {
+    return {
+      valid: false,
+      normalizedUrl: trimmed,
+      error: `${labelBn} অবশ্যই বৈধ HTTPS URL (যেমন: https://...) হতে হবে।`,
+    };
+  }
+}
+
+export function getSafeFooterSocialLinks(settings: {
+  facebookUrl?: string | null;
+  youtubeUrl?: string | null;
+}): { facebookUrl: string | null; youtubeUrl: string | null } {
+  const fb = validateHttpsSocialUrl(settings.facebookUrl, 'ফেসবুক পেজ লিংক');
+  const yt = validateHttpsSocialUrl(settings.youtubeUrl, 'ইউটিউব চ্যানেল লিংক');
+  return {
+    facebookUrl: fb.valid && fb.normalizedUrl ? fb.normalizedUrl : null,
+    youtubeUrl: yt.valid && yt.normalizedUrl ? yt.normalizedUrl : null,
+  };
+}
