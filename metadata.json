@@ -1,0 +1,6 @@
+{
+  "name": "সামাজিক উন্নয়ন দাতব্য সংস্থা - সাউদাস (SAUDAS)",
+  "description": "সামাজিক উন্নয়ন দাতব্য সংস্থা (সাউদাস) - একটি অলাভজনক মানবকল্যাণমূলক স্বেচ্ছাসেবী সংস্থা। রক্তদান, সমাজসেবা, সদস্য নেটওয়ার্ক ও ত্রাণ বিতরণ কার্যক্রম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

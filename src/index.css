@@ -1,0 +1,238 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: 'Hind Siliguri', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    scroll-behavior: smooth;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Print specific styles for ID Cards and Gratitude Certificates */
+@media print {
+  @page {
+    margin: 10mm;
+    size: auto;
+  }
+
+  *, *::before, *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* When printing Digital Member ID Card, hide the underlying application shell cleanly */
+  body.printing-id-card > *:not(.print-modal-backdrop) {
+    display: none !important;
+  }
+
+  /* Force images to display and print with full color */
+  img, svg {
+    max-width: 100% !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    visibility: visible !important;
+  }
+
+  /* Hide regular UI elements */
+  header, footer, nav, .no-print, button, input, select, textarea {
+    display: none !important;
+  }
+
+  /* Reset modal containers so they print cleanly (shared with GratitudeCardModal) */
+  .print-modal-backdrop {
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    position: static !important;
+    display: block !important;
+    min-height: auto !important;
+    overflow: visible !important;
+  }
+
+  .print-modal-box {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .printable-card-sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 16px !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .printable-card-target {
+    box-shadow: none !important;
+    margin: 12mm auto !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Digital Member ID Card — Exact CR80 (85.60mm x 53.98mm) Print Isolation */
+  /* ----------------------------------------------------------------------- */
+  body.printing-id-card .a4-only-guide {
+    display: none !important;
+  }
+
+  body.printing-id-card:not(.print-paper-a4),
+  html:has(body.printing-id-card:not(.print-paper-a4)) {
+    width: 85.60mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-id-card:not(.print-paper-a4) .print-modal-backdrop,
+  body.printing-id-card:not(.print-paper-a4) .print-modal-box,
+  body.printing-id-card:not(.print-paper-a4) .printable-card-sheet,
+  body.printing-id-card:not(.print-paper-a4) .printable-cards-grid {
+    display: block !important;
+    position: static !important;
+    width: 85.60mm !important;
+    max-width: 85.60mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    gap: 0 !important;
+  }
+
+  /* Strict 1-card-per-page pagination in CR80 mode (Page 1 = Front, Page 2 = Back, zero trailing page) */
+  body.printing-id-card:not(.print-paper-a4) .printable-front-page {
+    display: block !important;
+    width: 85.60mm !important;
+    height: 53.90mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+
+  body.printing-id-card:not(.print-paper-a4) .printable-back-page {
+    display: block !important;
+    width: 85.60mm !important;
+    height: 53.90mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+
+  body.printing-id-card:not(.print-paper-a4) .printable-card-target {
+    width: 85.60mm !important;
+    min-width: 85.60mm !important;
+    max-width: 85.60mm !important;
+    height: 53.90mm !important;
+    min-height: 53.90mm !important;
+    max-height: 53.90mm !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 3.18mm !important;
+  }
+
+  /* Front-only print mode removes Back Side and prevents trailing page break */
+  body.printing-id-card.print-front-only .printable-back-page {
+    display: none !important;
+  }
+
+  body.printing-id-card.print-front-only .printable-front-page {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+
+  /* A4 Cutting-Guide Fallback Mode: Places exact 85.60mm x 53.98mm Front & Back on 1 A4 sheet */
+  body.printing-id-card.print-paper-a4 .a4-only-guide {
+    display: block !important;
+  }
+
+  body.printing-id-card.print-paper-a4 .printable-card-sheet {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-id-card.print-paper-a4 .printable-cards-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10mm !important;
+    padding: 0 !important;
+  }
+
+  body.printing-id-card.print-paper-a4 .printable-front-page,
+  body.printing-id-card.print-paper-a4 .printable-back-page {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    break-after: auto !important;
+    page-break-after: auto !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  body.printing-id-card.print-paper-a4 .printable-card-target {
+    width: 85.60mm !important;
+    min-width: 85.60mm !important;
+    max-width: 85.60mm !important;
+    height: 53.98mm !important;
+    min-height: 53.98mm !important;
+    max-height: 53.98mm !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 3.18mm !important;
+  }
+}

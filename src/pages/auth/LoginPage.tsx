@@ -1,0 +1,219 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogIn,
+  Mail,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { signInWithEmail, signInWithGoogle } from '../../services/authService';
+
+export const LoginPage: React.FC = () => {
+  const {
+    authReady,
+    membershipLoading,
+    firebaseUser,
+    isAdmin,
+    isApprovedMember,
+    addToast,
+  } = useApp();
+  const navigate = useNavigate();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [loadingEmail, setLoadingEmail] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || membershipLoading) return;
+    if (isAdmin) {
+      navigate('/admin', { replace: true });
+    } else if (isApprovedMember) {
+      navigate('/dashboard', { replace: true });
+    } else {
+      navigate('/application-status', { replace: true });
+    }
+  }, [authReady, membershipLoading, firebaseUser, isAdmin, isApprovedMember, navigate]);
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg('');
+    setLoadingGoogle(true);
+    try {
+      await signInWithGoogle();
+      addToast({ type: 'success', title: 'Google সাইন-ইন সফল হয়েছে' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google সাইন-ইন ব্যর্থ হয়েছে।';
+      setErrorMsg(msg);
+      addToast({ type: 'error', title: 'সাইন-ইন ব্যর্থ', message: msg });
+    } finally {
+      setLoadingGoogle(false);
+    }
+  };
+
+  const handleEmailSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।');
+      return;
+    }
+    if (!password) {
+      setErrorMsg('অনুগ্রহ করে আপনার পাসওয়ার্ড লিখুন।');
+      return;
+    }
+    setLoadingEmail(true);
+    try {
+      await signInWithEmail(trimmedEmail, password);
+      addToast({ type: 'success', title: 'সফলভাবে সাইন-ইন সম্পন্ন হয়েছে' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ইমেইল সাইন-ইন ব্যর্থ হয়েছে।';
+      setErrorMsg(msg);
+      addToast({ type: 'error', title: 'লগইন ত্রুটি', message: msg });
+    } finally {
+      setLoadingEmail(false);
+    }
+  };
+
+  if (!authReady || (firebaseUser && membershipLoading)) {
+    return (
+      <div className="max-w-lg mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-slate-200 rounded-3xl p-8 text-center space-y-3 shadow-xs">
+          <div className="w-10 h-10 rounded-full border-3 border-emerald-600 border-t-transparent animate-spin mx-auto" />
+          <h1 className="text-lg font-bold text-slate-900">সদস্যপদ তথ্য যাচাই করা হচ্ছে...</h1>
+          <p className="text-xs sm:text-sm text-slate-600">
+            অনুগ্রহ করে একটু অপেক্ষা করুন, আপনাকে সঠিক পোর্টালে নিয়ে যাওয়া হচ্ছে।
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-lg mx-auto px-4 sm:px-6 py-6 sm:py-12">
+      <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 shadow-xs space-y-5 sm:space-y-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 mx-auto flex items-center justify-center">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900">সাউদাস পোর্টালে লগইন করুন</h1>
+          <p className="text-sm text-slate-600">
+            সদস্য ড্যাশবোর্ড, মেসেঞ্জার, ডিজিটাল আইডি কার্ড ও প্রশাসনিক প্যানেল ব্যবহার করতে সাইন-ইন করুন।
+          </p>
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700 font-medium"
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Email & Password Form */}
+        <form onSubmit={handleEmailSignIn} className="space-y-4">
+          <div>
+            <label htmlFor="login-email" className="block text-xs font-bold text-slate-700 mb-1.5">
+              ইমেইল ঠিকানা *
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="login-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="example@email.com"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="login-password" className="text-xs font-bold text-slate-700">
+                পাসওয়ার্ড *
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>পাসওয়ার্ড ভুলে গেছেন?</span>
+              </Link>
+            </div>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="আপনার পাসওয়ার্ড লিখুন"
+                className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loadingEmail || loadingGoogle}
+            className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition"
+          >
+            <span>{loadingEmail ? 'যাচাই করা হচ্ছে...' : 'লগইন করুন'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </form>
+
+        <div className="relative flex items-center justify-center">
+          <div className="border-t border-slate-200 w-full" />
+          <span className="bg-white px-3 text-xs text-slate-400 font-medium shrink-0">অথবা</span>
+          <div className="border-t border-slate-200 w-full" />
+        </div>
+
+        {/* Preserved Google Sign-In */}
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={loadingGoogle || loadingEmail}
+          className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition"
+        >
+          <LogIn className="w-4 h-4 text-emerald-400" />
+          <span>{loadingGoogle ? 'Google সংযোগ হচ্ছে...' : 'Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন'}</span>
+        </button>
+
+        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <span className="text-slate-600">আপনি কি সাউদাস-এ নতুন?</span>
+          <Link
+            to="/register"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-bold text-emerald-800 transition"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>নতুন অ্যাকাউন্ট তৈরি করুন</span>
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+};

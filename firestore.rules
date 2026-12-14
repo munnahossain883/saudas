@@ -1,0 +1,1315 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helper Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'munnahossain883@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isActiveAdminDoc() {
+      return hasAdminDoc() &&
+        (!('status' in adminDoc()) || adminDoc().status == 'active') &&
+        (!('startAtTs' in adminDoc()) || request.time >= adminDoc().startAtTs) &&
+        (!('expiresAtTs' in adminDoc()) || request.time <= adminDoc().expiresAtTs);
+    }
+
+    function adminRole() {
+      return adminDoc().adminRole;
+    }
+
+    function hasRoleDefaultPermission(role, perm) {
+      return role == 'super_admin' ||
+        (role == 'administrator' && perm in ['members.view', 'members.edit', 'designations.manage', 'applications.view', 'applications.review', 'id_cards.view', 'id_cards.manage', 'donations.view', 'donations.verify', 'expenses.manage', 'blood.manage', 'events.create', 'events.edit', 'events.delete', 'notices.manage', 'gallery.manage', 'banner.manage', 'messenger.moderate', 'assistance.manage', 'reports.view', 'audit_logs.view']) ||
+        (role == 'member_admin' && perm in ['members.view', 'members.edit', 'designations.manage', 'applications.view', 'applications.review', 'id_cards.view', 'id_cards.manage']) ||
+        (role == 'finance_admin' && perm in ['donations.view', 'donations.verify', 'expenses.manage', 'reports.view']) ||
+        (role == 'blood_coordinator' && perm in ['blood.manage', 'events.create']) ||
+        (role == 'content_admin' && perm in ['events.create', 'events.edit', 'events.delete', 'gallery.manage', 'banner.manage']) ||
+        (role == 'communication_admin' && perm in ['notices.manage', 'events.create', 'gallery.manage', 'banner.manage']) ||
+        (role == 'messenger_moderator' && perm in ['messenger.moderate', 'notices.manage']) ||
+        (role == 'id_card_admin' && perm in ['id_cards.view', 'id_cards.manage', 'members.view']) ||
+        (role == 'application_review_admin' && perm in ['applications.view', 'applications.review']);
+    }
+
+    function hasAdminPermission(perm) {
+      return isSuperAdmin() || (
+        isActiveAdminDoc() && (
+          ('permissions' in adminDoc())
+            ? (perm in adminDoc().permissions)
+            : hasRoleDefaultPermission(adminDoc().adminRole, perm)
+        )
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin() || (isActiveAdminDoc() && adminRole() == 'super_admin');
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin() || isActiveAdminDoc();
+    }
+
+    function isFinanceAdmin() {
+      return hasAdminPermission('donations.view') ||
+        hasAdminPermission('donations.verify') ||
+        hasAdminPermission('expenses.manage') ||
+        hasAdminPermission('reports.view');
+    }
+
+    function canManagePaymentAccounts() {
+      return hasAdminPermission('payment_accounts.manage');
+    }
+
+    function isMemberAdmin() {
+      return hasAdminPermission('members.view') ||
+        hasAdminPermission('members.edit') ||
+        hasAdminPermission('designations.manage') ||
+        hasAdminPermission('applications.view') ||
+        hasAdminPermission('applications.review') ||
+        hasAdminPermission('id_cards.view') ||
+        hasAdminPermission('id_cards.manage');
+    }
+
+    function canEditMembers() {
+      return hasAdminPermission('members.edit') || hasAdminPermission('applications.review');
+    }
+
+    function canManageDesignations() {
+      return hasAdminPermission('designations.manage');
+    }
+
+    function canAccessApplications() {
+      return hasAdminPermission('applications.view') || hasAdminPermission('applications.review');
+    }
+
+    function canReviewApplications() {
+      return hasAdminPermission('applications.review');
+    }
+
+    function canViewIdCards() {
+      return hasAdminPermission('id_cards.view') || hasAdminPermission('id_cards.manage') || hasAdminPermission('members.edit');
+    }
+
+    function canManageIdCards() {
+      return hasAdminPermission('id_cards.manage') || hasAdminPermission('members.edit');
+    }
+
+    function isContentAdmin() {
+      return hasAdminPermission('events.create') ||
+        hasAdminPermission('events.edit') ||
+        hasAdminPermission('events.delete') ||
+        hasAdminPermission('notices.manage') ||
+        hasAdminPermission('gallery.manage') ||
+        hasAdminPermission('banner.manage');
+    }
+
+    function canManageBanners() {
+      return hasAdminPermission('banner.manage') || hasAdminPermission('gallery.manage');
+    }
+
+    function isBloodCoordinator() {
+      return hasAdminPermission('blood.manage');
+    }
+
+    function canModerateMessenger() {
+      return hasAdminPermission('messenger.moderate');
+    }
+
+    function canManageAssistance() {
+      return hasAdminPermission('assistance.manage');
+    }
+
+    function hasUidMemberLink() {
+      return isSignedIn() && exists(/databases/$(database)/documents/uid_member_links/$(request.auth.uid));
+    }
+
+    function linkedPublicMemberId() {
+      return get(/databases/$(database)/documents/uid_member_links/$(request.auth.uid)).data.memberId;
+    }
+
+    function isApprovedActiveMember() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (
+          hasUidMemberLink() &&
+          exists(/databases/$(database)/documents/members_public/$(linkedPublicMemberId())) &&
+          get(/databases/$(database)/documents/members_public/$(linkedPublicMemberId())).data.status == 'approved'
+        ) ||
+        (
+          !hasUidMemberLink() &&
+          exists(/databases/$(database)/documents/members_private/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/members_private/$(request.auth.uid)).data.status == 'approved'
+        )
+      );
+    }
+
+    function isValidBloodGroup(bg) {
+      return bg in ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
+    }
+
+    function isValidPermissionList(arr) {
+      return arr is list && arr.size() <= 50 && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'adminRole']) &&
+        data.keys().hasOnly([
+          'uid', 'memberId', 'memberIdCode', 'email', 'name', 'phone', 'photo', 'designation',
+          'adminRole', 'roleId', 'roleNameBn', 'assignedRoles', 'permissions', 'customGrantedPermissions', 'revokedPermissions',
+          'status', 'startAt', 'expiresAt', 'startAtTs', 'expiresAtTs',
+          'grantedBy', 'grantedByName', 'assignedAt', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.adminRole in [
+          'super_admin', 'administrator', 'member_admin', 'finance_admin', 'blood_coordinator',
+          'content_admin', 'communication_admin', 'messenger_moderator', 'id_card_admin',
+          'application_review_admin', 'custom_admin'
+        ] &&
+        (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+        (!('memberIdCode' in data) || (data.memberIdCode is string && data.memberIdCode.size() <= 40)) &&
+        (!('name' in data) || (data.name is string && data.name.size() <= 150)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
+        (!('roleId' in data) || (data.roleId is string && data.roleId.size() <= 128)) &&
+        (!('roleNameBn' in data) || (data.roleNameBn is string && data.roleNameBn.size() <= 150)) &&
+        (!('assignedRoles' in data) || (data.assignedRoles is list && data.assignedRoles.size() <= 15 && (data.assignedRoles.size() == 0 || data.assignedRoles[0] is map))) &&
+        (!('permissions' in data) || isValidPermissionList(data.permissions)) &&
+        (!('customGrantedPermissions' in data) || isValidPermissionList(data.customGrantedPermissions)) &&
+        (!('revokedPermissions' in data) || isValidPermissionList(data.revokedPermissions)) &&
+        (!('status' in data) || data.status in ['active', 'suspended', 'revoked']) &&
+        (!('startAt' in data) || (data.startAt is string && data.startAt.size() <= 30)) &&
+        (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 30)) &&
+        (!('startAtTs' in data) || data.startAtTs is timestamp) &&
+        (!('expiresAtTs' in data) || data.expiresAtTs is timestamp) &&
+        (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128)) &&
+        (!('grantedByName' in data) || (data.grantedByName is string && data.grantedByName.size() <= 150)) &&
+        (!('assignedAt' in data) || (data.assignedAt is string && data.assignedAt.size() <= 40)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidAdminRoleDefinition(data) {
+      return data.keys().hasAll(['id', 'slug', 'nameBn', 'defaultPermissions', 'isSystem', 'isActive']) &&
+        data.keys().hasOnly(['id', 'slug', 'nameBn', 'nameEn', 'descriptionBn', 'defaultPermissions', 'isSystem', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 &&
+        data.nameBn is string && data.nameBn.size() >= 2 && data.nameBn.size() <= 150 &&
+        isValidPermissionList(data.defaultPermissions) &&
+        data.isSystem is bool &&
+        data.isActive is bool &&
+        (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 150)) &&
+        (!('descriptionBn' in data) || (data.descriptionBn is string && data.descriptionBn.size() <= 500)) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128));
+    }
+
+    function hasPhoneVisibilityConsent(data) {
+      return ('phoneVisibilityConsent' in data)
+        ? data.phoneVisibilityConsent == true
+        : (('publicContactConsent' in data) && data.publicContactConsent == true);
+    }
+
+    function isPhoneVisibilityApproved(data) {
+      return ('phoneVisibilityApproved' in data) && data.phoneVisibilityApproved == true;
+    }
+
+    function canExposePublicPhone(data) {
+      return data.status == 'approved' && hasPhoneVisibilityConsent(data) && isPhoneVisibilityApproved(data);
+    }
+
+    function isValidMemberPublic(data) {
+      return data.keys().hasAll(['id', 'memberIdCode', 'name', 'designation', 'committeeType', 'area', 'bloodGroup', 'status', 'publicContactConsent']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'serialNo', 'memberIdCode', 'name', 'designation', 'committeeType', 'area',
+          'bloodGroup', 'profession', 'photo', 'photoUpdatedAt',
+          'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+          'whatsappConsent', 'whatsappEnabled',
+          'bloodGroupConsent', 'publicPhone', 'isAvailableForBlood', 'isFeatured',
+          'status', 'statusReason', 'statusUpdatedAt', 'statusUpdatedByUid',
+          'joinedDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.memberIdCode is string && data.memberIdCode.size() >= 1 && data.memberIdCode.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 120 &&
+        data.committeeType in ['executive', 'general', 'advisory'] &&
+        data.area is string && data.area.size() >= 1 && data.area.size() <= 200 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.status in ['approved', 'suspended', 'banned', 'expired'] &&
+        (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 300)) &&
+        (!('statusUpdatedAt' in data) || (data.statusUpdatedAt is string && data.statusUpdatedAt.size() <= 50)) &&
+        (!('statusUpdatedByUid' in data) || (data.statusUpdatedByUid is string && data.statusUpdatedByUid.size() <= 128)) &&
+        data.publicContactConsent is bool &&
+        (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
+        (!('phoneVisibilityApproved' in data) || data.phoneVisibilityApproved is bool) &&
+        (!('phoneVisibilityStatus' in data) || data.phoneVisibilityStatus in ['approved', 'pending_review', 'consent_missing', 'revoked', 'hidden']) &&
+        (!('whatsappConsent' in data) || data.whatsappConsent is bool) &&
+        (!('whatsappEnabled' in data) || (data.whatsappEnabled is bool && (data.whatsappEnabled == false || (('whatsappConsent' in data) && data.whatsappConsent == true && canExposePublicPhone(data))))) &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        (!('serialNo' in data) || data.serialNo is number) &&
+        (!('profession' in data) || (data.profession is string && data.profession.size() <= 150)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
+        (!('bloodGroupConsent' in data) || data.bloodGroupConsent is bool) &&
+        (!('publicPhone' in data) || (data.publicPhone is string && data.publicPhone.size() <= 30 && (data.publicPhone == '' || canExposePublicPhone(data)))) &&
+        (!('isAvailableForBlood' in data) || data.isAvailableForBlood is bool) &&
+        (!('isFeatured' in data) || data.isFeatured is bool) &&
+        (!('joinedDate' in data) || (data.joinedDate is string && data.joinedDate.size() <= 30));
+    }
+
+    function isValidMemberPrivate(data) {
+      return data.keys().hasAll(['uid', 'name', 'phone', 'status', 'role']) &&
+        data.keys().hasOnly([
+          'uid', 'memberId', 'memberIdCode', 'name', 'fatherName', 'motherName', 'email',
+          'phone', 'phoneNumber',
+          'address', 'presentAddress', 'permanentAddress', 'area', 'dob', 'bloodGroup',
+          'profession', 'designation', 'photo', 'photoUpdatedAt', 'role',
+          'status', 'statusReason', 'statusUpdatedAt', 'statusUpdatedByUid',
+          'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+          'whatsappConsent', 'whatsappEnabled',
+          'bloodGroupConsent', 'isAvailableForBlood', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected', 'suspended', 'banned', 'expired'] &&
+        (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 300)) &&
+        (!('statusUpdatedAt' in data) || (data.statusUpdatedAt is string && data.statusUpdatedAt.size() <= 50)) &&
+        (!('statusUpdatedByUid' in data) || (data.statusUpdatedByUid is string && data.statusUpdatedByUid.size() <= 128)) &&
+        data.role in ['super_admin', 'administrator', 'member_admin', 'finance_admin', 'blood_coordinator', 'content_admin', 'communication_admin', 'messenger_moderator', 'id_card_admin', 'application_review_admin', 'custom_admin', 'member', 'pending', 'rejected', 'suspended', 'banned', 'expired'] &&
+        (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+        (!('memberIdCode' in data) || (data.memberIdCode is string && data.memberIdCode.size() <= 40)) &&
+        (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 150)) &&
+        (!('motherName' in data) || (data.motherName is string && data.motherName.size() <= 150)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
+        (!('permanentAddress' in data) || (data.permanentAddress is string && data.permanentAddress.size() <= 300)) &&
+        (!('area' in data) || (data.area is string && data.area.size() <= 150)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 30)) &&
+        (!('bloodGroup' in data) || isValidBloodGroup(data.bloodGroup)) &&
+        (!('profession' in data) || (data.profession is string && data.profession.size() <= 150)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
+        (!('publicContactConsent' in data) || data.publicContactConsent is bool) &&
+        (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
+        (!('phoneVisibilityApproved' in data) || data.phoneVisibilityApproved is bool) &&
+        (!('phoneVisibilityStatus' in data) || data.phoneVisibilityStatus in ['approved', 'pending_review', 'consent_missing', 'revoked', 'hidden']) &&
+        (!('whatsappConsent' in data) || data.whatsappConsent is bool) &&
+        (!('whatsappEnabled' in data) || (data.whatsappEnabled is bool && (data.whatsappEnabled == false || (('whatsappConsent' in data) && data.whatsappConsent == true)))) &&
+        (!('bloodGroupConsent' in data) || data.bloodGroupConsent is bool) &&
+        (!('isAvailableForBlood' in data) || data.isAvailableForBlood is bool);
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'providerId', 'accountRole', 'accountStatus', 'membershipStatus', 'registeredAt', 'lastLoginAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'providerId', 'accountRole', 'accountStatus', 'membershipStatus', 'memberId', 'memberIdCode', 'registeredAt', 'lastLoginAt', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.photoURL is string && data.photoURL.size() <= 2000 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 80 &&
+        data.accountRole in ['registered_user', 'member', 'super_admin', 'administrator', 'member_admin', 'finance_admin', 'blood_coordinator', 'content_admin', 'communication_admin', 'messenger_moderator', 'id_card_admin', 'application_review_admin', 'custom_admin', 'pending', 'rejected', 'suspended', 'banned', 'expired'] &&
+        data.accountStatus in ['active', 'suspended', 'banned'] &&
+        data.membershipStatus in ['not_a_member', 'pending', 'approved', 'rejected', 'suspended', 'banned', 'expired'] &&
+        data.registeredAt is string && data.registeredAt.size() >= 1 && data.registeredAt.size() <= 50 &&
+        data.lastLoginAt is string && data.lastLoginAt.size() >= 1 && data.lastLoginAt.size() <= 50 &&
+        (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+        (!('memberIdCode' in data) || (data.memberIdCode is string && data.memberIdCode.size() <= 40));
+    }
+
+    function isValidUidMemberLink(data) {
+      return data.keys().hasAll(['uid', 'memberId', 'memberIdCode', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'memberId', 'memberIdCode', 'claimEmailKey', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+        data.memberIdCode is string && data.memberIdCode.size() >= 1 && data.memberIdCode.size() <= 40 &&
+        (!('claimEmailKey' in data) || (data.claimEmailKey is string && data.claimEmailKey.size() <= 128));
+    }
+
+    function isValidMemberDirectoryPrivate(data) {
+      return data.keys().hasAll(['memberId', 'updatedAt']) &&
+        data.keys().hasOnly(['memberId', 'memberIdCode', 'email', 'emailLower', 'phone', 'phoneNumber', 'needsVerification', 'verificationNote', 'updatedAt']) &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+        (!('memberIdCode' in data) || (data.memberIdCode is string && data.memberIdCode.size() <= 40)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('emailLower' in data) || (data.emailLower is string && data.emailLower.size() <= 200)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+        (!('needsVerification' in data) || data.needsVerification is bool) &&
+        (!('verificationNote' in data) || (data.verificationNote is string && data.verificationNote.size() <= 500));
+    }
+
+    function isValidMemberEmailClaim(data) {
+      return data.keys().hasAll(['emailKey', 'emailLower', 'memberId', 'memberIdCode', 'isUnique', 'updatedAt']) &&
+        data.keys().hasOnly(['emailKey', 'emailLower', 'memberId', 'memberIdCode', 'isUnique', 'linkedUid', 'updatedAt']) &&
+        data.emailKey is string && data.emailKey.size() >= 3 && data.emailKey.size() <= 128 &&
+        data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 200 &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+        data.memberIdCode is string && data.memberIdCode.size() >= 1 && data.memberIdCode.size() <= 40 &&
+        data.isUnique is bool &&
+        (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128));
+    }
+
+    function isVerifiedEmailClaimLinkCreate(uid, data) {
+      return isVerifiedUser() &&
+        isOwner(uid) &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        'claimEmailKey' in data &&
+        isValidId(data.claimEmailKey) &&
+        !exists(/databases/$(database)/documents/uid_member_links/$(uid)) &&
+        exists(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)) &&
+        get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.isUnique == true &&
+        (!('linkedUid' in get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data) ||
+          get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.linkedUid == '') &&
+        get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.emailLower == request.auth.token.email.lower() &&
+        get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.memberId == data.memberId &&
+        get(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.memberIdCode == data.memberIdCode &&
+        getAfter(/databases/$(database)/documents/member_email_claims/$(data.claimEmailKey)).data.linkedUid == uid &&
+        getAfter(/databases/$(database)/documents/members_public/$(data.memberId)).data.uid == uid;
+    }
+
+    function isVerifiedSelfClaimBatchForMember(uid, memberId) {
+      return isVerifiedUser() &&
+        isOwner(uid) &&
+        !exists(/databases/$(database)/documents/uid_member_links/$(uid)) &&
+        getAfter(/databases/$(database)/documents/uid_member_links/$(uid)).data.uid == uid &&
+        getAfter(/databases/$(database)/documents/uid_member_links/$(uid)).data.memberId == memberId;
+    }
+
+    function isValidAdminMemberPublicUidTransition(memberId) {
+      return (
+        (!('uid' in incoming()) || incoming().uid == '' || (('uid' in existing()) && existing().uid == incoming().uid) ||
+          getAfter(/databases/$(database)/documents/uid_member_links/$(incoming().uid)).data.memberId == memberId) &&
+        (!('uid' in existing()) || existing().uid == '' || (('uid' in incoming()) && incoming().uid == existing().uid) ||
+          !existsAfter(/databases/$(database)/documents/uid_member_links/$(existing().uid)))
+      );
+    }
+
+    function isValidMemberIdCard(data) {
+      return data.keys().hasAll(['id', 'memberId', 'uid', 'memberIdCode', 'cardNumber', 'fullName', 'designation', 'bloodGroup', 'bloodGroupConsent', 'verificationToken', 'issueDate', 'expiryDate', 'status', 'memberStatus', 'reissueCount', 'issuedByUid']) &&
+        data.keys().hasOnly([
+          'id', 'memberId', 'uid', 'memberIdCode', 'cardNumber', 'fullName', 'fatherName', 'motherName',
+          'designation', 'area', 'presentAddress', 'permanentAddress', 'dob', 'joinedDate',
+          'bloodGroup', 'bloodGroupConsent', 'publicContactConsent',
+          'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+          'whatsappConsent', 'whatsappEnabled',
+          'photo', 'photoUpdatedAt', 'phone', 'phoneNumber', 'verificationToken', 'issueDate', 'issueTime',
+          'expiryDate', 'status', 'memberStatus', 'reissueCount', 'issuedByUid', 'revokedReason', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.memberIdCode is string && data.memberIdCode.size() >= 1 && data.memberIdCode.size() <= 40 &&
+        data.cardNumber is string && data.cardNumber.size() >= 4 && data.cardNumber.size() <= 60 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 150 &&
+        data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 120 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.bloodGroupConsent is bool &&
+        (!('publicContactConsent' in data) || data.publicContactConsent is bool) &&
+        (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
+        (!('phoneVisibilityApproved' in data) || data.phoneVisibilityApproved is bool) &&
+        (!('phoneVisibilityStatus' in data) || data.phoneVisibilityStatus in ['approved', 'pending_review', 'consent_missing', 'revoked', 'hidden']) &&
+        (!('whatsappConsent' in data) || data.whatsappConsent is bool) &&
+        (!('whatsappEnabled' in data) || data.whatsappEnabled is bool) &&
+        data.verificationToken is string && data.verificationToken.size() >= 12 && data.verificationToken.size() <= 128 &&
+        data.verificationToken.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.issueDate is string && data.issueDate.size() >= 4 && data.issueDate.size() <= 30 &&
+        data.expiryDate is string && data.expiryDate.size() >= 4 && data.expiryDate.size() <= 30 &&
+        data.status in ['active', 'suspended', 'revoked', 'expired'] &&
+        data.memberStatus in ['approved', 'suspended', 'banned', 'expired'] &&
+        data.reissueCount is number && data.reissueCount >= 0 && data.reissueCount <= 1000 &&
+        data.issuedByUid is string && data.issuedByUid.size() >= 1 && data.issuedByUid.size() <= 128 &&
+        (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 150)) &&
+        (!('motherName' in data) || (data.motherName is string && data.motherName.size() <= 150)) &&
+        (!('area' in data) || (data.area is string && data.area.size() <= 200)) &&
+        (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
+        (!('permanentAddress' in data) || (data.permanentAddress is string && data.permanentAddress.size() <= 300)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 30)) &&
+        (!('joinedDate' in data) || (data.joinedDate is string && data.joinedDate.size() <= 30)) &&
+        (!('issueTime' in data) || (data.issueTime is string && data.issueTime.size() <= 30)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+        (!('revokedReason' in data) || (data.revokedReason is string && data.revokedReason.size() <= 300));
+    }
+
+    function isValidIdCardVerification(data) {
+      return data.keys().hasAll(['token', 'cardId', 'memberIdCode', 'orgName', 'validityStatus', 'issueDate', 'expiryDate', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'token', 'cardId', 'cardNumber', 'memberIdCode', 'orgName', 'fullName', 'designation', 'area',
+          'photo', 'photoUpdatedAt', 'publicContactConsent',
+          'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+          'whatsappConsent', 'whatsappEnabled',
+          'publicPhone', 'memberStatus', 'cardStatus', 'validityStatus', 'revokedReason', 'issueDate', 'expiryDate', 'updatedAt'
+        ]) &&
+        data.token is string && data.token.size() >= 12 && data.token.size() <= 128 &&
+        data.token.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.cardId is string && data.cardId.size() >= 1 && data.cardId.size() <= 128 &&
+        (!('cardNumber' in data) || (data.cardNumber is string && data.cardNumber.size() <= 60)) &&
+        data.memberIdCode is string && data.memberIdCode.size() >= 1 && data.memberIdCode.size() <= 40 &&
+        data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 200 &&
+        (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 150)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
+        (!('area' in data) || (data.area is string && data.area.size() <= 200)) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
+        (!('publicContactConsent' in data) || data.publicContactConsent is bool) &&
+        (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
+        (!('phoneVisibilityApproved' in data) || data.phoneVisibilityApproved is bool) &&
+        (!('phoneVisibilityStatus' in data) || data.phoneVisibilityStatus in ['approved', 'pending_review', 'consent_missing', 'revoked', 'hidden']) &&
+        (!('whatsappConsent' in data) || data.whatsappConsent is bool) &&
+        (!('whatsappEnabled' in data) || (data.whatsappEnabled is bool && (data.whatsappEnabled == false || (('whatsappConsent' in data) && data.whatsappConsent == true && isPhoneVisibilityApproved(data) && hasPhoneVisibilityConsent(data))))) &&
+        (!('publicPhone' in data) || (data.publicPhone is string && data.publicPhone.size() <= 30 && (data.publicPhone == '' || (hasPhoneVisibilityConsent(data) && isPhoneVisibilityApproved(data) && (!('memberStatus' in data) || data.memberStatus == 'approved'))))) &&
+        (!('memberStatus' in data) || data.memberStatus in ['approved', 'suspended', 'banned', 'expired']) &&
+        (!('cardStatus' in data) || data.cardStatus in ['active', 'suspended', 'revoked', 'expired']) &&
+        data.validityStatus in ['valid', 'expired', 'suspended', 'revoked', 'invalid'] &&
+        (!('revokedReason' in data) || (data.revokedReason is string && data.revokedReason.size() <= 300)) &&
+        data.issueDate is string && data.issueDate.size() >= 4 && data.issueDate.size() <= 30 &&
+        data.expiryDate is string && data.expiryDate.size() >= 4 && data.expiryDate.size() <= 30;
+    }
+
+    function isValidMemberApplication(data) {
+      return data.keys().hasAll(['applicantUid', 'fullName', 'phone', 'address', 'area', 'bloodGroup', 'profession', 'joinReason', 'agreedRules', 'status']) &&
+        data.keys().hasOnly(['id', 'applicantUid', 'fullName', 'fatherName', 'motherName', 'photo', 'phone', 'email', 'address', 'presentAddress', 'permanentAddress', 'area', 'bloodGroup', 'bloodGroupConsent', 'profession', 'dob', 'joinReason', 'requestedDesignation', 'committeeType', 'agreedRules', 'status', 'assignedMemberId', 'reviewNotes', 'createdAt', 'updatedAt']) &&
+        data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 150 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30 &&
+        data.address is string && data.address.size() >= 2 && data.address.size() <= 300 &&
+        data.area is string && data.area.size() >= 1 && data.area.size() <= 150 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.profession is string && data.profession.size() >= 1 && data.profession.size() <= 150 &&
+        data.joinReason is string && data.joinReason.size() >= 5 && data.joinReason.size() <= 1000 &&
+        data.agreedRules == true &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 150)) &&
+        (!('motherName' in data) || (data.motherName is string && data.motherName.size() <= 150)) &&
+        (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
+        (!('permanentAddress' in data) || (data.permanentAddress is string && data.permanentAddress.size() <= 300)) &&
+        (!('bloodGroupConsent' in data) || data.bloodGroupConsent is bool) &&
+        (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 30)) &&
+        (!('requestedDesignation' in data) || (data.requestedDesignation is string && data.requestedDesignation.size() <= 120)) &&
+        (!('committeeType' in data) || data.committeeType in ['executive', 'general', 'advisory']) &&
+        (!('assignedMemberId' in data) || (data.assignedMemberId is string && data.assignedMemberId.size() <= 40)) &&
+        (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500));
+    }
+
+    function isValidDesignation(data) {
+      return data.keys().hasAll(['title', 'committeeType', 'sortOrder', 'isActive']) &&
+        data.keys().hasOnly(['id', 'title', 'committeeType', 'sortOrder', 'isActive']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.committeeType in ['executive', 'general', 'advisory'] &&
+        data.sortOrder is number &&
+        data.isActive is bool &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128));
+    }
+
+    function isValidBloodRequest(data) {
+      return data.keys().hasAll(['patientName', 'bloodGroup', 'unitsNeeded', 'hospital', 'location', 'neededDate', 'contactPerson', 'contactPhone', 'urgency', 'status', 'postedByUid']) &&
+        data.keys().hasOnly([
+          'id', 'requestIdCode', 'applicationId', 'applicationType', 'applicantType', 'applicantMemberId',
+          'patientName', 'isAnonymized', 'bloodGroup', 'unitsNeeded', 'hospital', 'hospitalAddress', 'location',
+          'neededDate', 'neededTime', 'patientCondition', 'expiresAt', 'contactPerson', 'contactPhone', 'urgency',
+          'reason', 'status', 'adminRemarks', 'nextSteps', 'closingRemarks', 'assignedAdminUid', 'assignedAdminName',
+          'lastActionAt', 'statusHistory', 'postedByUid', 'postedBy', 'postedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 150 &&
+        isValidBloodGroup(data.bloodGroup) &&
+        data.unitsNeeded is number && data.unitsNeeded >= 1 && data.unitsNeeded <= 20 &&
+        data.hospital is string && data.hospital.size() >= 2 && data.hospital.size() <= 200 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+        data.neededDate is string && data.neededDate.size() >= 4 && data.neededDate.size() <= 30 &&
+        data.contactPerson is string && data.contactPerson.size() >= 2 && data.contactPerson.size() <= 120 &&
+        data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30 &&
+        data.urgency in ['critical', 'high', 'normal'] &&
+        data.status in ['pending', 'under_review', 'approved', 'searching_donor', 'donor_found', 'completed', 'fulfilled', 'cancelled', 'rejected', 'expired'] &&
+        data.postedByUid is string && data.postedByUid.size() >= 1 && data.postedByUid.size() <= 128 &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('requestIdCode' in data) || (data.requestIdCode is string && data.requestIdCode.size() <= 40)) &&
+        (!('applicationId' in data) || (data.applicationId is string && data.applicationId.size() <= 40)) &&
+        (!('applicationType' in data) || data.applicationType == 'blood') &&
+        (!('applicantType' in data) || data.applicantType in ['member', 'registered_user']) &&
+        (!('applicantMemberId' in data) || (data.applicantMemberId is string && data.applicantMemberId.size() <= 60)) &&
+        (!('isAnonymized' in data) || data.isAnonymized is bool) &&
+        (!('hospitalAddress' in data) || (data.hospitalAddress is string && data.hospitalAddress.size() <= 300)) &&
+        (!('neededTime' in data) || (data.neededTime is string && data.neededTime.size() <= 40)) &&
+        (!('patientCondition' in data) || (data.patientCondition is string && data.patientCondition.size() <= 500)) &&
+        (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 30)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 500)) &&
+        (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 500)) &&
+        (!('nextSteps' in data) || (data.nextSteps is string && data.nextSteps.size() <= 500)) &&
+        (!('closingRemarks' in data) || (data.closingRemarks is string && data.closingRemarks.size() <= 500)) &&
+        (!('assignedAdminUid' in data) || (data.assignedAdminUid is string && data.assignedAdminUid.size() <= 128)) &&
+        (!('assignedAdminName' in data) || (data.assignedAdminName is string && data.assignedAdminName.size() <= 150)) &&
+        (!('lastActionAt' in data) || (data.lastActionAt is string && data.lastActionAt.size() <= 50)) &&
+        (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 50 && (data.statusHistory.size() == 0 || data.statusHistory[0] is map))) &&
+        (!('postedBy' in data) || (data.postedBy is string && data.postedBy.size() <= 150)) &&
+        (!('postedAt' in data) || (data.postedAt is string && data.postedAt.size() <= 50));
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'description', 'date', 'location', 'category', 'status', 'published']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'description', 'date', 'time', 'location', 'category', 'bannerImage', 'galleryImages',
+          'organizer', 'registrationDetails', 'budget', 'linkedProposalId', 'proposalStatus',
+          'status', 'published', 'postedBy', 'postedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 4000 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 30 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+        data.category in ['blood_camp', 'food_distribution', 'medical', 'education', 'relief', 'community'] &&
+        data.status in ['upcoming', 'completed'] &&
+        data.published is bool &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('time' in data) || (data.time is string && data.time.size() <= 80)) &&
+        (!('bannerImage' in data) || (data.bannerImage is string && data.bannerImage.size() <= 150000)) &&
+        (!('galleryImages' in data) || (data.galleryImages is list && data.galleryImages.size() <= 10 && (data.galleryImages.size() == 0 || data.galleryImages[0] is string))) &&
+        (!('organizer' in data) || (data.organizer is string && data.organizer.size() <= 150)) &&
+        (!('registrationDetails' in data) || (data.registrationDetails is string && data.registrationDetails.size() <= 500)) &&
+        (!('budget' in data) || (data.budget is string && data.budget.size() <= 120)) &&
+        (!('linkedProposalId' in data) || (data.linkedProposalId is string && data.linkedProposalId.size() <= 128)) &&
+        (!('proposalStatus' in data) || data.proposalStatus in ['pending', 'pending_review', 'approved', 'approved_scheduled', 'completed', 'rejected', 'cancelled']) &&
+        (!('postedBy' in data) || (data.postedBy is string && data.postedBy.size() <= 150)) &&
+        (!('postedByUid' in data) || (data.postedByUid is string && data.postedByUid.size() <= 128));
+    }
+
+    function isValidEventProposal(data) {
+      return data.keys().hasAll(['title', 'description', 'date', 'location', 'category', 'proposerUid', 'proposerName', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'description', 'date', 'time', 'location', 'category', 'bannerImage', 'organizer',
+          'budget', 'registrationDetails', 'proposerUid', 'proposerName', 'proposerMemberId',
+          'status', 'adminNotes', 'linkedEventId', 'reviewedByUid', 'reviewedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 4000 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 30 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+        data.category in ['blood_camp', 'food_distribution', 'medical', 'education', 'relief', 'community'] &&
+        data.proposerUid is string && data.proposerUid.size() >= 1 && data.proposerUid.size() <= 128 &&
+        data.proposerName is string && data.proposerName.size() >= 1 && data.proposerName.size() <= 150 &&
+        data.status in ['pending', 'pending_review', 'approved', 'approved_scheduled', 'completed', 'rejected', 'cancelled'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('time' in data) || (data.time is string && data.time.size() <= 80)) &&
+        (!('bannerImage' in data) || (data.bannerImage is string && data.bannerImage.size() <= 150000)) &&
+        (!('organizer' in data) || (data.organizer is string && data.organizer.size() <= 150)) &&
+        (!('budget' in data) || (data.budget is string && data.budget.size() <= 120)) &&
+        (!('registrationDetails' in data) || (data.registrationDetails is string && data.registrationDetails.size() <= 500)) &&
+        (!('proposerMemberId' in data) || (data.proposerMemberId is string && data.proposerMemberId.size() <= 60)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500)) &&
+        (!('linkedEventId' in data) || (data.linkedEventId is string && data.linkedEventId.size() <= 128)) &&
+        (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 150));
+    }
+
+    function isValidPaymentAccount(data) {
+      return data.keys().hasAll(['type', 'name', 'accountNumber', 'instructions', 'isActive']) &&
+        data.keys().hasOnly(['id', 'type', 'name', 'accountNumber', 'accountHolder', 'branch', 'instructions', 'isActive', 'updatedAt']) &&
+        data.type in ['bkash', 'nagad', 'rocket', 'bank'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 150 &&
+        data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 60 &&
+        data.instructions is string && data.instructions.size() <= 500 &&
+        data.isActive is bool &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('accountHolder' in data) || (data.accountHolder is string && data.accountHolder.size() <= 150)) &&
+        (!('branch' in data) || (data.branch is string && data.branch.size() <= 150));
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['donorUid', 'donorName', 'phone', 'amount', 'paymentMethod', 'transactionId', 'senderAccountNumber', 'paymentDate', 'purpose', 'publicRecognitionConsent', 'status']) &&
+        data.keys().hasOnly(['id', 'donorUid', 'donorName', 'phone', 'amount', 'paymentMethod', 'transactionId', 'senderAccountNumber', 'paymentDate', 'purpose', 'notes', 'publicRecognitionConsent', 'isAnonymous', 'status', 'createdAt', 'updatedAt']) &&
+        data.donorUid is string && data.donorUid.size() >= 1 && data.donorUid.size() <= 128 &&
+        data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 150 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30 &&
+        data.amount is number && data.amount >= 10 && data.amount <= 100000000 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 60 &&
+        data.transactionId is string && data.transactionId.size() >= 3 && data.transactionId.size() <= 120 &&
+        data.senderAccountNumber is string && data.senderAccountNumber.size() >= 3 && data.senderAccountNumber.size() <= 60 &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 30 &&
+        data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 200 &&
+        data.publicRecognitionConsent is bool &&
+        data.status in ['pending', 'approved', 'rejected', 'refunded'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('isAnonymous' in data) || data.isAnonymous is bool);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['title', 'category', 'amount', 'date', 'description', 'createdByUid', 'createdByName', 'approvalStatus']) &&
+        data.keys().hasOnly(['id', 'title', 'category', 'amount', 'date', 'description', 'receiptUrl', 'createdByUid', 'createdByName', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 100 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 30 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 150 &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('receiptUrl' in data) || (data.receiptUrl is string && data.receiptUrl.size() <= 150000));
+    }
+
+    function isValidAssistanceApplication(data) {
+      return data.keys().hasAll(['applicantUid', 'applicantName', 'contactPhone', 'address', 'category', 'description', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'applicationId', 'applicationType', 'applicantType', 'applicantMemberId',
+          'applicantUid', 'applicantName', 'contactPhone', 'address', 'area', 'emergencyContact',
+          'supportDetails', 'submittedDate', 'category', 'description', 'documentUrl', 'requestedAmount',
+          'status', 'reviewerNotes', 'nextSteps', 'closingRemarks', 'assignedAdminUid', 'assignedAdminName',
+          'lastActionAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128 &&
+        data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 150 &&
+        data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30 &&
+        data.address is string && data.address.size() >= 2 && data.address.size() <= 300 &&
+        data.category in ['medical', 'food', 'financial', 'education', 'emergency_relief', 'other'] &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
+        data.status in ['submitted', 'under_review', 'approved', 'rejected', 'provided', 'cancelled'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('applicationId' in data) || (data.applicationId is string && data.applicationId.size() <= 40)) &&
+        (!('applicationType' in data) || data.applicationType == 'humanitarian') &&
+        (!('applicantType' in data) || data.applicantType in ['member', 'registered_user']) &&
+        (!('applicantMemberId' in data) || (data.applicantMemberId is string && data.applicantMemberId.size() <= 60)) &&
+        (!('area' in data) || (data.area is string && data.area.size() <= 150)) &&
+        (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 150)) &&
+        (!('supportDetails' in data) || (data.supportDetails is string && data.supportDetails.size() <= 500)) &&
+        (!('submittedDate' in data) || (data.submittedDate is string && data.submittedDate.size() <= 30)) &&
+        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 150000)) &&
+        (!('requestedAmount' in data) || (data.requestedAmount is number && data.requestedAmount >= 0)) &&
+        (!('reviewerNotes' in data) || (data.reviewerNotes is string && data.reviewerNotes.size() <= 500)) &&
+        (!('nextSteps' in data) || (data.nextSteps is string && data.nextSteps.size() <= 500)) &&
+        (!('closingRemarks' in data) || (data.closingRemarks is string && data.closingRemarks.size() <= 500)) &&
+        (!('assignedAdminUid' in data) || (data.assignedAdminUid is string && data.assignedAdminUid.size() <= 128)) &&
+        (!('assignedAdminName' in data) || (data.assignedAdminName is string && data.assignedAdminName.size() <= 150)) &&
+        (!('lastActionAt' in data) || (data.lastActionAt is string && data.lastActionAt.size() <= 50));
+    }
+
+    function isValidApplicationAction(data) {
+      return data.keys().hasAll(['applicationDocId', 'applicationType', 'applicantUid', 'status', 'actionTitle', 'actorUid', 'actorName', 'actorType', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'applicationDocId', 'applicationId', 'applicationType', 'applicantUid',
+          'status', 'actionTitle', 'publicComment', 'nextSteps', 'closingRemarks',
+          'actorUid', 'actorName', 'actorType', 'createdAt'
+        ]) &&
+        data.applicationDocId is string && data.applicationDocId.size() >= 1 && data.applicationDocId.size() <= 128 &&
+        data.applicationType in ['humanitarian', 'blood'] &&
+        data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128 &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 40 &&
+        data.actionTitle is string && data.actionTitle.size() >= 2 && data.actionTitle.size() <= 200 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 150 &&
+        data.actorType in ['admin', 'applicant'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('applicationId' in data) || (data.applicationId is string && data.applicationId.size() <= 40)) &&
+        (!('publicComment' in data) || (data.publicComment is string && data.publicComment.size() <= 1000)) &&
+        (!('nextSteps' in data) || (data.nextSteps is string && data.nextSteps.size() <= 500)) &&
+        (!('closingRemarks' in data) || (data.closingRemarks is string && data.closingRemarks.size() <= 500));
+    }
+
+    function isValidApplicationInternalNote(data) {
+      return data.keys().hasAll(['applicationDocId', 'applicationType', 'note', 'authorUid', 'authorName', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'applicationDocId', 'applicationId', 'applicationType', 'note', 'authorUid', 'authorName', 'createdAt'
+        ]) &&
+        data.applicationDocId is string && data.applicationDocId.size() >= 1 && data.applicationDocId.size() <= 128 &&
+        data.applicationType in ['humanitarian', 'blood'] &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 1500 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 150 &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('applicationId' in data) || (data.applicationId is string && data.applicationId.size() <= 40));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'content', 'priority', 'audience', 'published', 'authorName']) &&
+        data.keys().hasOnly(['id', 'title', 'content', 'priority', 'audience', 'published', 'imageUrl', 'authorName', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        data.content is string && data.content.size() >= 2 && data.content.size() <= 3000 &&
+        data.priority in ['normal', 'urgent'] &&
+        data.audience in ['public', 'members'] &&
+        data.published is bool &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 150 &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 150000)) &&
+        (!('authorUid' in data) || (data.authorUid is string && data.authorUid.size() <= 128));
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['conversationId', 'senderUid', 'senderName', 'senderDesignation', 'content', 'category', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'conversationId', 'senderUid', 'senderName', 'senderDesignation', 'senderAvatar', 'content', 'imageUrl', 'timestamp', 'category', 'reported', 'moderatedHidden', 'createdAt']) &&
+        data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 150 &&
+        data.senderDesignation is string && data.senderDesignation.size() >= 1 && data.senderDesignation.size() <= 120 &&
+        data.content is string && data.content.size() <= 2000 &&
+        data.category in ['general', 'blood_urgent', 'announcement'] &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 150000)) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 150000)) &&
+        (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 50)) &&
+        (!('reported' in data) || data.reported is bool) &&
+        (!('moderatedHidden' in data) || data.moderatedHidden is bool);
+    }
+
+    function isValidReadId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'type', 'title', 'isRead', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'notificationId', 'recipientUid', 'recipientMemberId', 'type', 'title', 'body', 'message', 'link', 'relatedId', 'actorUid', 'actorName', 'actorEmail', 'actorPhotoUrl', 'registeredAt', 'isRead', 'readAt', 'createdAt']) &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.type in ['blood_request', 'assistance', 'announcement', 'event', 'membership', 'notice', 'messenger', 'donation', 'admin_alert', 'admin_role', 'user_signup'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        ((!('body' in data)) || (data.body is string && data.body.size() >= 1 && data.body.size() <= 1000)) &&
+        ((!('message' in data)) || (data.message is string && data.message.size() >= 1 && data.message.size() <= 1000)) &&
+        (('body' in data) || ('message' in data)) &&
+        data.isRead is bool &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('notificationId' in data) || (data.notificationId is string && data.notificationId.size() <= 128)) &&
+        (!('recipientMemberId' in data) || (data.recipientMemberId is string && data.recipientMemberId.size() <= 60)) &&
+        (!('relatedId' in data) || (data.relatedId is string && data.relatedId.size() <= 128)) &&
+        (!('link' in data) || (data.link is string && data.link.size() <= 200)) &&
+        (!('actorUid' in data) || (data.actorUid is string && data.actorUid.size() <= 128)) &&
+        (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 150)) &&
+        (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 200)) &&
+        (!('actorPhotoUrl' in data) || (data.actorPhotoUrl is string && data.actorPhotoUrl.size() <= 2000)) &&
+        (!('registeredAt' in data) || (data.registeredAt is string && data.registeredAt.size() <= 50)) &&
+        (!('readAt' in data) || data.readAt == null || data.readAt is timestamp);
+    }
+
+    function isValidNotificationRead(data) {
+      return data.keys().hasAll(['id', 'uid', 'notifId', 'readAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'notifId', 'readAt']) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 260 &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.notifId is string && data.notifId.size() >= 1 && data.notifId.size() <= 128 &&
+        data.readAt is timestamp;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll(['title', 'caption', 'category', 'imageUrl', 'hasBeneficiaryConsent', 'published']) &&
+        data.keys().hasOnly([
+          'id', 'mediaId', 'title', 'caption', 'description', 'category', 'mediaType',
+          'imageUrl', 'mediaUrl', 'thumbnailUrl', 'videoUrl',
+          'eventId', 'eventName', 'eventDate', 'displayOrder', 'isFeatured',
+          'hasBeneficiaryConsent', 'published', 'isPublished', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.caption is string && data.caption.size() <= 500 &&
+        data.category in ['activity', 'humanitarian', 'blood_camp', 'education_medical', 'awareness', 'event', 'relief', 'video'] &&
+        data.imageUrl is string && data.imageUrl.size() <= 150000 &&
+        data.hasBeneficiaryConsent is bool &&
+        data.published is bool &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
+        (!('mediaType' in data) || data.mediaType in ['image', 'video']) &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 150000)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 150000)) &&
+        (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 1000)) &&
+        (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128)) &&
+        (!('eventName' in data) || (data.eventName is string && data.eventName.size() <= 200)) &&
+        (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 30)) &&
+        (!('displayOrder' in data) || (data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 9999)) &&
+        (!('isFeatured' in data) || data.isFeatured is bool) &&
+        (!('isPublished' in data) || data.isPublished is bool);
+    }
+
+    function isValidHomepageBanner(data) {
+      return data.keys().hasAll(['id', 'imageUrl', 'displayOrder', 'displayDuration', 'isActive', 'objectFit', 'objectPosition']) &&
+        data.keys().hasOnly([
+          'id', 'bannerId', 'imageUrl', 'title', 'subtitle', 'buttonText', 'destinationUrl',
+          'displayOrder', 'displayDuration', 'isActive', 'objectFit', 'objectPosition',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        (!('bannerId' in data) || (data.bannerId is string && data.bannerId.size() <= 128)) &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 150000 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 200)) &&
+        (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 500)) &&
+        (!('buttonText' in data) || (data.buttonText is string && data.buttonText.size() <= 80)) &&
+        (!('destinationUrl' in data) || (data.destinationUrl is string && data.destinationUrl.size() <= 500)) &&
+        data.displayOrder is number && data.displayOrder >= 1 && data.displayOrder <= 999 &&
+        data.displayDuration is number && data.displayDuration >= 2 && data.displayDuration <= 30 &&
+        data.isActive is bool &&
+        data.objectFit in ['cover', 'contain'] &&
+        data.objectPosition in ['center', 'top', 'bottom', 'left', 'right', 'top_left', 'top_right', 'bottom_left', 'bottom_right'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['adminUid', 'adminEmail', 'actionType', 'affectedCollection', 'affectedRecordId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'adminUid', 'adminEmail', 'actionType', 'affectedCollection', 'affectedRecordId', 'previousValue', 'newValue', 'createdAt']) &&
+        data.adminUid is string && data.adminUid == request.auth.uid &&
+        data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 200 &&
+        data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 100 &&
+        data.affectedCollection is string && data.affectedCollection.size() >= 2 && data.affectedCollection.size() <= 100 &&
+        data.affectedRecordId is string && data.affectedRecordId.size() >= 1 && data.affectedRecordId.size() <= 128 &&
+        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+        (!('previousValue' in data) || (data.previousValue is string && data.previousValue.size() <= 2000)) &&
+        (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 2000));
+    }
+
+    function isValidOrganizationSetting(data) {
+      return data.keys().hasAll(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email']) &&
+        data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
+        data.orgNameBn is string && data.orgNameBn.size() >= 2 && data.orgNameBn.size() <= 200 &&
+        data.orgNameEn is string && data.orgNameEn.size() >= 2 && data.orgNameEn.size() <= 200 &&
+        data.centralOfficeAddress is string && data.centralOfficeAddress.size() >= 2 && data.centralOfficeAddress.size() <= 300 &&
+        data.hotlineNumber is string && data.hotlineNumber.size() >= 4 && data.hotlineNumber.size() <= 40 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        (!('headerNoticeText' in data) || (data.headerNoticeText is string && data.headerNoticeText.size() <= 300)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 150000)) &&
+        (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300)) &&
+        (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 300));
+    }
+
+    // ---------------------------------------------------------
+    // Collection Match Rules
+    // ---------------------------------------------------------
+
+    // Connection test check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Registered User Accounts (Google Sign-Up Tracking & Membership Conversion)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(uid) && isValidUserAccount(incoming()) && incoming().uid == uid && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        (isOwner(uid) && incoming().accountRole == 'registered_user' && incoming().accountStatus == 'active' && incoming().membershipStatus == 'not_a_member' && !('memberId' in incoming()) && !('memberIdCode' in incoming())) ||
+        ('memberId' in incoming() && incoming().accountRole == 'member' && incoming().accountStatus == 'active' && incoming().membershipStatus == 'approved' && isVerifiedSelfClaimBatchForMember(uid, incoming().memberId)) ||
+        canEditMembers() ||
+        canReviewApplications()
+      );
+      allow update: if isSignedIn() && isValidId(uid) && isValidUserAccount(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        canEditMembers() ||
+        canReviewApplications() ||
+        ('memberId' in incoming() && incoming().accountRole == 'member' && incoming().accountStatus == 'active' && incoming().membershipStatus == 'approved' && incoming().registeredAt == existing().registeredAt && isVerifiedSelfClaimBatchForMember(uid, incoming().memberId)) ||
+        (isOwner(uid) && incoming().accountRole == existing().accountRole && incoming().accountStatus == existing().accountStatus && incoming().membershipStatus == existing().membershipStatus && incoming().registeredAt == existing().registeredAt && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'providerId', 'lastLoginAt', 'updatedAt'])) ||
+        (isOwner(uid) && incoming().accountRole == existing().accountRole && incoming().accountStatus == existing().accountStatus && incoming().registeredAt == existing().registeredAt && existing().membershipStatus in ['not_a_member', 'rejected'] && incoming().membershipStatus == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['membershipStatus', 'updatedAt']))
+      );
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // Unique 1-to-1 Firebase UID <-> Member Record Link Index
+    match /uid_member_links/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isMemberAdmin() || isAdmin());
+      allow list: if isMemberAdmin() || isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidUidMemberLink(incoming()) && incoming().uid == uid && incoming().updatedAt == request.time && (
+        canEditMembers() ||
+        isVerifiedEmailClaimLinkCreate(uid, incoming())
+      );
+      allow update: if canEditMembers() && isValidId(uid) && isValidUidMemberLink(incoming()) && incoming().uid == existing().uid && incoming().memberId == existing().memberId && incoming().updatedAt == request.time;
+      allow delete: if canEditMembers() && isValidId(uid);
+    }
+
+    // Admin-Only Member Directory Contact PII (Isolated from /members_public)
+    match /member_directory_private/{memberId} {
+      allow get, list: if isMemberAdmin();
+      allow create, update: if canEditMembers() && isValidId(memberId) && isValidMemberDirectoryPrivate(incoming()) && incoming().memberId == memberId && incoming().updatedAt == request.time;
+      allow delete: if canEditMembers() && isValidId(memberId);
+    }
+
+    // Normalized Email Claims (Verified single-doc lookup only; non-admin list disabled)
+    match /member_email_claims/{emailKey} {
+      allow get: if isValidId(emailKey) && (
+        isMemberAdmin() ||
+        (isVerifiedUser() && 'email' in request.auth.token && request.auth.token.email is string && existing().emailLower == request.auth.token.email.lower())
+      );
+      allow list: if isMemberAdmin();
+      allow create: if canEditMembers() && isValidId(emailKey) && isValidMemberEmailClaim(incoming()) && incoming().emailKey == emailKey && incoming().updatedAt == request.time;
+      allow update: if isValidId(emailKey) && isValidMemberEmailClaim(incoming()) && incoming().emailKey == existing().emailKey && incoming().updatedAt == request.time && (
+        canEditMembers() ||
+        (isVerifiedUser() &&
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          existing().isUnique == true &&
+          (!('linkedUid' in existing()) || existing().linkedUid == '') &&
+          existing().emailLower == request.auth.token.email.lower() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
+          incoming().linkedUid == request.auth.uid)
+      );
+      allow delete: if canEditMembers() && isValidId(emailKey);
+    }
+
+    // Admin roles & custom role definitions (Only Super Admin can assign/modify/revoke admin roles)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSuperAdmin() && isValidId(uid) && isValidAdminRole(incoming()) && incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() && isValidId(uid) && isValidAdminRole(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        uid != request.auth.uid || (incoming().adminRole == existing().adminRole && (!('status' in incoming()) || incoming().status == 'active'))
+      );
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /admin_roles/{roleId} {
+      allow get, list: if isAdmin();
+      allow create: if isSuperAdmin() && isValidId(roleId) && isValidAdminRoleDefinition(incoming()) && incoming().id == roleId;
+      allow update: if isSuperAdmin() && isValidId(roleId) && isValidAdminRoleDefinition(incoming()) && incoming().id == existing().id;
+      allow delete: if isSuperAdmin() && isValidId(roleId) && existing().isSystem == false;
+    }
+
+    // Public directory cards (Approved members publicly; signed-in owner can read/list own record; zero private PII)
+    match /members_public/{memberId} {
+      allow get: if isValidId(memberId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && 'uid' in existing() && existing().uid == request.auth.uid) ||
+        (hasUidMemberLink() && linkedPublicMemberId() == memberId) ||
+        isMemberAdmin()
+      );
+      allow list: if resource.data.status == 'approved' ||
+        (isSignedIn() && resource.data.uid == request.auth.uid) ||
+        isMemberAdmin();
+      allow create: if canEditMembers() && isValidId(memberId) && isValidMemberPublic(incoming()) && incoming().createdAt == request.time && (
+        !('uid' in incoming()) || incoming().uid == '' || getAfter(/databases/$(database)/documents/uid_member_links/$(incoming().uid)).data.memberId == memberId
+      );
+      allow update: if isSignedIn() && isValidId(memberId) && isValidMemberPublic(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        (canEditMembers() && isValidAdminMemberPublicUidTransition(memberId)) ||
+        (isVerifiedSelfClaimBatchForMember(request.auth.uid, memberId) && (!('uid' in existing()) || existing().uid == '') && incoming().uid == request.auth.uid && incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])) ||
+        (
+          existing().uid == request.auth.uid &&
+          existing().status == 'approved' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'bloodGroup', 'photo', 'photoUpdatedAt', 'area', 'profession',
+            'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+            'whatsappConsent', 'whatsappEnabled',
+            'bloodGroupConsent', 'publicPhone', 'isAvailableForBlood', 'updatedAt'
+          ]) &&
+          (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false || (isPhoneVisibilityApproved(existing()) && hasPhoneVisibilityConsent(incoming()) && (!('publicPhone' in incoming()) || !('publicPhone' in existing()) || incoming().publicPhone == existing().publicPhone))) &&
+          (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false || (('whatsappEnabled' in existing()) && existing().whatsappEnabled == true && ('whatsappConsent' in incoming()) && incoming().whatsappConsent == true && isPhoneVisibilityApproved(incoming()) && hasPhoneVisibilityConsent(incoming())))
+        )
+      );
+      allow delete: if canEditMembers() && isValidId(memberId) && (!('uid' in existing()) || existing().uid == '' || !existsAfter(/databases/$(database)/documents/uid_member_links/$(existing().uid)));
+    }
+
+    // Isolated PII profiles (Owner or Admin ONLY)
+    match /members_private/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(uid) && isValidMemberPrivate(incoming()) && incoming().createdAt == request.time && (
+        canEditMembers() ||
+        ('memberId' in incoming() && incoming().uid == uid && incoming().role == 'member' && incoming().status == 'approved' && isVerifiedSelfClaimBatchForMember(uid, incoming().memberId)) ||
+        (isOwner(uid) && incoming().uid == uid && incoming().role == 'pending' && incoming().status == 'pending' && (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false) && (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false))
+      );
+      allow update: if isSignedIn() && isValidId(uid) && isValidMemberPrivate(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        canEditMembers() ||
+        ('memberId' in incoming() && incoming().role == 'member' && incoming().status == 'approved' && isVerifiedSelfClaimBatchForMember(uid, incoming().memberId)) ||
+        (
+          isOwner(uid) &&
+          incoming().role == existing().role && incoming().status == existing().status &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'fatherName', 'motherName', 'phone', 'phoneNumber', 'address', 'presentAddress', 'permanentAddress',
+            'area', 'dob', 'bloodGroup', 'profession', 'photo', 'photoUpdatedAt',
+            'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+            'whatsappConsent', 'whatsappEnabled',
+            'bloodGroupConsent', 'isAvailableForBlood', 'updatedAt'
+          ]) &&
+          (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false || (isPhoneVisibilityApproved(existing()) && incoming().phone == existing().phone && hasPhoneVisibilityConsent(incoming()))) &&
+          (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false || (('whatsappEnabled' in existing()) && existing().whatsappEnabled == true && ('whatsappConsent' in incoming()) && incoming().whatsappConsent == true && isPhoneVisibilityApproved(incoming()) && hasPhoneVisibilityConsent(incoming())))
+        )
+      );
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // Private Digital Member ID Cards (Strictly authorized owner approved member or id_card/member admin ONLY)
+    match /member_id_cards/{cardId} {
+      allow get: if isSignedIn() && isValidId(cardId) && (
+        canViewIdCards() ||
+        (existing().uid != '' && existing().uid == request.auth.uid && existing().status == 'active' && existing().memberStatus == 'approved' && isApprovedActiveMember())
+      );
+      allow list: if isSignedIn() && (
+        (resource.data.uid != '' && resource.data.uid == request.auth.uid && resource.data.status == 'active' && resource.data.memberStatus == 'approved') ||
+        canViewIdCards()
+      );
+      allow create: if canManageIdCards() && isValidId(cardId) && isValidMemberIdCard(incoming()) && incoming().id == cardId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(cardId) && isValidMemberIdCard(incoming()) && incoming().id == existing().id && incoming().memberId == existing().memberId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        canManageIdCards() ||
+        (
+          existing().uid != '' &&
+          existing().uid == request.auth.uid &&
+          existing().status == 'active' &&
+          existing().memberStatus == 'approved' &&
+          isApprovedActiveMember() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'fatherName', 'motherName', 'area', 'presentAddress', 'permanentAddress', 'dob',
+            'bloodGroup', 'bloodGroupConsent', 'publicContactConsent',
+            'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+            'whatsappConsent', 'whatsappEnabled',
+            'phone', 'phoneNumber', 'photo', 'photoUpdatedAt', 'updatedAt'
+          ]) &&
+          (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false || (isPhoneVisibilityApproved(existing()) && (!('phone' in incoming()) || !('phone' in existing()) || incoming().phone == existing().phone) && hasPhoneVisibilityConsent(incoming()))) &&
+          (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false || (('whatsappEnabled' in existing()) && existing().whatsappEnabled == true && ('whatsappConsent' in incoming()) && incoming().whatsappConsent == true && isPhoneVisibilityApproved(incoming()) && hasPhoneVisibilityConsent(incoming())))
+        )
+      );
+      allow delete: if isSuperAdmin() && isValidId(cardId);
+    }
+
+    // Consent-Safe QR Code Card Verification Lookup (Single-doc get by token ONLY; list disabled)
+    match /id_card_verifications/{verificationToken} {
+      allow get: if isValidId(verificationToken);
+      allow list: if false;
+      allow create: if canManageIdCards() && isValidId(verificationToken) && isValidIdCardVerification(incoming()) && incoming().token == verificationToken && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(verificationToken) && isValidIdCardVerification(incoming()) && incoming().token == verificationToken && incoming().cardId == existing().cardId && incoming().updatedAt == request.time && (
+        canManageIdCards() ||
+        (
+          existing().validityStatus == 'valid' &&
+          exists(/databases/$(database)/documents/member_id_cards/$(existing().cardId)) &&
+          get(/databases/$(database)/documents/member_id_cards/$(existing().cardId)).data.uid == request.auth.uid &&
+          get(/databases/$(database)/documents/member_id_cards/$(existing().cardId)).data.status == 'active' &&
+          get(/databases/$(database)/documents/member_id_cards/$(existing().cardId)).data.memberStatus == 'approved' &&
+          get(/databases/$(database)/documents/member_id_cards/$(existing().cardId)).data.verificationToken == verificationToken &&
+          isApprovedActiveMember() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'area', 'photo', 'photoUpdatedAt',
+            'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
+            'whatsappConsent', 'whatsappEnabled', 'publicPhone', 'updatedAt'
+          ]) &&
+          (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false || (isPhoneVisibilityApproved(existing()) && (!('publicPhone' in incoming()) || !('publicPhone' in existing()) || incoming().publicPhone == existing().publicPhone) && hasPhoneVisibilityConsent(incoming()))) &&
+          (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false || (('whatsappEnabled' in existing()) && existing().whatsappEnabled == true && ('whatsappConsent' in incoming()) && incoming().whatsappConsent == true && isPhoneVisibilityApproved(incoming()) && hasPhoneVisibilityConsent(incoming())))
+        )
+      );
+      allow delete: if isSuperAdmin() && isValidId(verificationToken);
+    }
+
+    // Membership Applications
+    match /member_applications/{appId} {
+      allow get: if isValidId(appId) && ((isSignedIn() && existing().applicantUid == request.auth.uid) || canAccessApplications());
+      allow list: if isSignedIn() && (resource.data.applicantUid == request.auth.uid || canAccessApplications());
+      allow create: if isSignedIn() && isValidId(appId) && isValidMemberApplication(incoming()) && incoming().applicantUid == request.auth.uid && incoming().status == 'pending' && incoming().createdAt == request.time;
+      allow update: if canReviewApplications() && isValidId(appId) && isValidMemberApplication(incoming()) && incoming().applicantUid == existing().applicantUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if canReviewApplications() && isValidId(appId);
+    }
+
+    // Designations
+    match /designations/{designationId} {
+      allow get: if isValidId(designationId);
+      allow list: if resource.data.isActive == true || canManageDesignations() || isMemberAdmin();
+      allow create, update: if canManageDesignations() && isValidId(designationId) && isValidDesignation(incoming());
+      allow delete: if canManageDesignations() && isValidId(designationId);
+    }
+
+    // Blood Donation Requests (Any signed-in user: approved members AND registered_user visitors)
+    match /blood_requests/{requestId} {
+      allow get: if isValidId(requestId) && (existing().status in ['approved', 'searching_donor', 'donor_found', 'fulfilled', 'completed'] || (isSignedIn() && existing().postedByUid == request.auth.uid) || isBloodCoordinator());
+      allow list: if resource.data.status in ['approved', 'searching_donor', 'donor_found', 'fulfilled', 'completed'] || (isSignedIn() && resource.data.postedByUid == request.auth.uid) || isBloodCoordinator();
+      allow create: if isSignedIn() && isValidId(requestId) && isValidBloodRequest(incoming()) && incoming().postedByUid == request.auth.uid && (isBloodCoordinator() || (incoming().status == 'pending' && (!('adminRemarks' in incoming()) || incoming().adminRemarks == '') && (!('assignedAdminUid' in incoming()) || incoming().assignedAdminUid == ''))) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(requestId) && isValidBloodRequest(incoming()) && incoming().postedByUid == existing().postedByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isBloodCoordinator() ||
+        (existing().postedByUid == request.auth.uid && existing().status in ['approved', 'searching_donor', 'donor_found'] && incoming().status in ['fulfilled', 'completed'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt'])) ||
+        (existing().postedByUid == request.auth.uid && existing().status in ['pending', 'under_review', 'approved', 'searching_donor'] && incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusHistory', 'updatedAt']))
+      );
+      allow delete: if isBloodCoordinator() && isValidId(requestId);
+    }
+
+    // Events & Programs
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (existing().published == true || hasAdminPermission('events.create') || hasAdminPermission('events.edit') || hasAdminPermission('events.delete'));
+      allow list: if resource.data.published == true || hasAdminPermission('events.create') || hasAdminPermission('events.edit') || hasAdminPermission('events.delete');
+      allow create: if hasAdminPermission('events.create') && isValidId(eventId) && isValidEvent(incoming()) && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('events.edit') && isValidId(eventId) && isValidEvent(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if hasAdminPermission('events.delete') && isValidId(eventId);
+    }
+
+    // Event Proposals (Strictly Approved SAUDAS Members Only)
+    match /event_proposals/{proposalId} {
+      allow get: if isValidId(proposalId) && ((isSignedIn() && existing().proposerUid == request.auth.uid) || hasAdminPermission('events.edit') || hasAdminPermission('events.create'));
+      allow list: if isSignedIn() && (resource.data.proposerUid == request.auth.uid || hasAdminPermission('events.edit') || hasAdminPermission('events.create'));
+      allow create: if isApprovedActiveMember() && isValidId(proposalId) && isValidEventProposal(incoming()) && incoming().proposerUid == request.auth.uid && incoming().status in ['pending', 'pending_review'] && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('events.edit') && isValidId(proposalId) && isValidEventProposal(incoming()) && incoming().proposerUid == existing().proposerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if hasAdminPermission('events.delete') && isValidId(proposalId);
+    }
+
+    // Dynamic Payment Accounts
+    match /payment_accounts/{accountId} {
+      allow get: if isValidId(accountId) && (existing().isActive == true || canManagePaymentAccounts() || isFinanceAdmin());
+      allow list: if resource.data.isActive == true || canManagePaymentAccounts() || isFinanceAdmin();
+      allow create, update: if canManagePaymentAccounts() && isValidId(accountId) && isValidPaymentAccount(incoming());
+      allow delete: if canManagePaymentAccounts() && isValidId(accountId);
+    }
+
+    // Strictly Private Donation Records
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && ((isSignedIn() && existing().donorUid == request.auth.uid) || isFinanceAdmin());
+      allow list: if isSignedIn() && (resource.data.donorUid == request.auth.uid || isFinanceAdmin());
+      allow create: if isSignedIn() && isValidId(donationId) && isValidDonation(incoming()) && incoming().donorUid == request.auth.uid && incoming().status == 'pending' && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('donations.verify') && isValidId(donationId) && isValidDonation(incoming()) && incoming().donorUid == existing().donorUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(donationId);
+    }
+
+    // Admin-Only Expense Management
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && (hasAdminPermission('expenses.manage') || hasAdminPermission('reports.view'));
+      allow list: if hasAdminPermission('expenses.manage') || hasAdminPermission('reports.view');
+      allow create: if hasAdminPermission('expenses.manage') && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('expenses.manage') && isValidId(expenseId) && isValidExpense(incoming()) && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(expenseId);
+    }
+
+    // Strictly Private Assistance Applications (Any signed-in user: approved members AND registered_user visitors)
+    match /assistance_applications/{appId} {
+      allow get: if isValidId(appId) && ((isSignedIn() && existing().applicantUid == request.auth.uid) || canManageAssistance());
+      allow list: if isSignedIn() && (resource.data.applicantUid == request.auth.uid || canManageAssistance());
+      allow create: if isSignedIn() && isValidId(appId) && isValidAssistanceApplication(incoming()) && incoming().applicantUid == request.auth.uid && incoming().status == 'submitted' && (!('reviewerNotes' in incoming()) || incoming().reviewerNotes == '') && (!('assignedAdminUid' in incoming()) || incoming().assignedAdminUid == '') && incoming().createdAt == request.time;
+      allow update: if canManageAssistance() && isValidId(appId) && isValidAssistanceApplication(incoming()) && incoming().applicantUid == existing().applicantUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(appId);
+    }
+
+    // Public-to-Applicant Action Timeline (Isolated from Admin Private Notes)
+    match /application_actions/{actionId} {
+      allow get: if isValidId(actionId) && ((isSignedIn() && existing().applicantUid == request.auth.uid) || canManageAssistance() || isBloodCoordinator());
+      allow list: if isSignedIn() && (resource.data.applicantUid == request.auth.uid || canManageAssistance() || isBloodCoordinator());
+      allow create: if isSignedIn() && isValidId(actionId) && isValidApplicationAction(incoming()) && incoming().createdAt == request.time && (
+        canManageAssistance() ||
+        isBloodCoordinator() ||
+        (incoming().applicantUid == request.auth.uid && incoming().actorUid == request.auth.uid && incoming().actorType == 'applicant' && incoming().status in ['submitted', 'pending'])
+      );
+      allow update, delete: if isSuperAdmin() && isValidId(actionId);
+    }
+
+    // Strictly Admin-Only Internal Notes (NEVER readable by applicants or ordinary members)
+    match /application_internal_notes/{noteId} {
+      allow get, list: if canManageAssistance() || isBloodCoordinator();
+      allow create: if (canManageAssistance() || isBloodCoordinator()) && isValidId(noteId) && isValidApplicationInternalNote(incoming()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if isSuperAdmin() && isValidId(noteId);
+    }
+
+    // Official Announcements & Notices
+    match /announcements/{noticeId} {
+      allow get: if isValidId(noticeId) && ((existing().published == true && existing().audience == 'public') || (existing().published == true && isApprovedActiveMember()) || hasAdminPermission('notices.manage'));
+      allow list: if (resource.data.published == true && resource.data.audience == 'public') || (resource.data.published == true && isApprovedActiveMember()) || hasAdminPermission('notices.manage');
+      allow create: if hasAdminPermission('notices.manage') && isValidId(noticeId) && isValidAnnouncement(incoming()) && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('notices.manage') && isValidId(noticeId) && isValidAnnouncement(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if hasAdminPermission('notices.manage') && isValidId(noticeId);
+    }
+
+    // Community Messenger (Approved Active Members ONLY; banned/suspended blocked)
+    match /messages/{messageId} {
+      allow get: if isValidId(messageId) && isApprovedActiveMember();
+      allow list: if isSignedIn() && resource.data.moderatedHidden != true && isApprovedActiveMember();
+      allow create: if isApprovedActiveMember() && isValidId(messageId) && isValidChatMessage(incoming()) && incoming().senderUid == request.auth.uid && incoming().createdAt == request.time && (!('moderatedHidden' in incoming()) || incoming().moderatedHidden == false);
+      allow update: if isApprovedActiveMember() && isValidId(messageId) && isValidChatMessage(incoming()) && incoming().senderUid == existing().senderUid && incoming().createdAt == existing().createdAt && (
+        canModerateMessenger() ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['reported']) && incoming().reported == true)
+      );
+      allow delete: if canModerateMessenger() && isValidId(messageId);
+    }
+
+    // Notifications (Strictly scoped to own recipientUid, all_members broadcast, or admins alert for active admins)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (
+        existing().recipientUid == request.auth.uid ||
+        existing().recipientUid == 'all_members' ||
+        (isAdmin() && existing().recipientUid == 'admins')
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        resource.data.recipientUid == 'all_members' ||
+        (isAdmin() && resource.data.recipientUid == 'admins')
+      );
+      allow create: if isValidId(notifId) && isValidNotification(incoming()) && incoming().createdAt == request.time && incoming().isRead == false && (!('readAt' in incoming()) || incoming().readAt == null) && (
+        isAdmin() ||
+        (isSignedIn() && incoming().recipientUid == 'admins' && incoming().type in ['blood_request', 'assistance', 'membership', 'donation', 'admin_alert']) ||
+        (isApprovedActiveMember() && incoming().recipientUid == 'admins' && incoming().type == 'event') ||
+        (isSignedIn() && incoming().recipientUid == 'admins' && incoming().type == 'user_signup' && notifId == ('signup_' + request.auth.uid) && incoming().relatedId == request.auth.uid && incoming().actorUid == request.auth.uid && !exists(/databases/$(database)/documents/notifications/$(notifId)))
+      );
+      allow update: if isSignedIn() && isValidId(notifId) && isValidNotification(incoming()) && incoming().recipientUid == existing().recipientUid && incoming().createdAt == existing().createdAt && (
+        (existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'readAt']) && incoming().isRead is bool && (!('readAt' in incoming()) || incoming().readAt == null || incoming().readAt == request.time)) ||
+        (isAdmin() && existing().recipientUid == 'admins' && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'readAt']) && incoming().isRead is bool && (!('readAt' in incoming()) || incoming().readAt == null || incoming().readAt == request.time))
+      );
+      allow delete: if isSuperAdmin() && isValidId(notifId);
+    }
+
+    // Per-user isolated read receipts for broadcast notifications (all_members / admins)
+    match /notification_reads/{readId} {
+      allow get: if isSignedIn() && isValidReadId(readId) && existing().uid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if isSignedIn() && isValidReadId(readId) && isValidNotificationRead(incoming()) && incoming().uid == request.auth.uid && incoming().id == readId && incoming().readAt == request.time;
+      allow delete: if isSuperAdmin() && isValidReadId(readId);
+    }
+
+    // Media Gallery
+    match /gallery/{itemId} {
+      allow get: if isValidId(itemId) && ((existing().published == true && (!('isPublished' in existing()) || existing().isPublished == true)) || hasAdminPermission('gallery.manage'));
+      allow list: if resource.data.published == true || hasAdminPermission('gallery.manage');
+      allow create: if hasAdminPermission('gallery.manage') && isValidId(itemId) && isValidGalleryItem(incoming()) && incoming().createdAt == request.time;
+      allow update: if hasAdminPermission('gallery.manage') && isValidId(itemId) && isValidGalleryItem(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if hasAdminPermission('gallery.manage') && isValidId(itemId);
+    }
+
+    // Dynamic Homepage Banners
+    match /homepageBanners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().isActive == true || canManageBanners());
+      allow list: if resource.data.isActive == true || canManageBanners();
+      allow create: if canManageBanners() && isValidId(bannerId) && isValidHomepageBanner(incoming()) && incoming().id == bannerId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if canManageBanners() && isValidId(bannerId) && isValidHomepageBanner(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if canManageBanners() && isValidId(bannerId);
+    }
+
+    // Immutable Audit Logs (Ordinary admins cannot edit or delete!)
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Organization Public Settings
+    match /organization_settings/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isSuperAdmin() && isValidId(docId) && isValidOrganizationSetting(incoming());
+      allow delete: if false;
+    }
+  }
+}

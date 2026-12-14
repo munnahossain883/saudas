@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>অফলাইন সংযোগ – সামাজিক উন্নয়ন দাতব্য সংস্থা (সাউদাস)</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+        display: flex;
+        min-height: 100vh;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 32px;
+        text-align: center;
+        box-shadow: 0 10px 25px -10px rgba(15, 23, 42, 0.12);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 16px;
+        height: 52px;
+        border-radius: 16px;
+        background: #ecfdf5;
+        color: #047857;
+        font-size: 22px;
+        font-weight: 700;
+        margin-bottom: 16px;
+      }
+      h1 { font-size: 22px; margin: 0 0 8px; color: #064e3b; }
+      p { font-size: 15px; line-height: 1.6; color: #475569; margin: 0 0 24px; }
+      button {
+        background: #059669;
+        color: #ffffff;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 24px;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { background: #047857; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">সাউদাস</div>
+      <h1>ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে</h1>
+      <p>
+        আপনার ডিভাইসটি বর্তমানে অফলাইনে রয়েছে। অনুগ্রহ করে মোবাইল ডাটা বা ওয়াই-ফাই সংযোগ চালু করে পুনরায় চেষ্টা করুন। নিরাপত্তার স্বার্থে অফলাইনে ব্যক্তিগত বা আর্থিক তথ্য সংরক্ষণ করা হয় না।
+      </p>
+      <button id="retry-btn" type="button">পুনরায় চেষ্টা করুন</button>
+    </div>
+    <script>
+      async function recoverIfOnline() {
+        try {
+          var res = await fetch('/icon.svg?recover=' + Date.now(), {
+            cache: 'no-store',
+            redirect: 'manual'
+          });
+          if (res && (res.ok || res.type === 'opaqueredirect' || (res.status >= 200 && res.status < 400))) {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }
+            if ('caches' in window) {
+              var keys = await caches.keys();
+              await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }
+            window.location.replace('/');
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      }
+
+      // Auto-recover immediately if cached offline.html was served while network is actually online
+      recoverIfOnline();
+
+      document.getElementById('retry-btn').addEventListener('click', async function () {
+        var recovered = await recoverIfOnline();
+        if (!recovered) {
+          window.location.href = '/';
+        }
+      });
+    </script>
+  </body>
+</html>

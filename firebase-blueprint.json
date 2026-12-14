@@ -1,0 +1,886 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized administrative role & permission assignment linked to an existing approved SAUDAS member",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "adminRole": {
+          "type": "string",
+          "enum": [
+            "super_admin",
+            "administrator",
+            "member_admin",
+            "finance_admin",
+            "blood_coordinator",
+            "content_admin",
+            "communication_admin",
+            "messenger_moderator",
+            "id_card_admin",
+            "application_review_admin",
+            "custom_admin"
+          ]
+        },
+        "roleId": { "type": "string", "maxLength": 128 },
+        "roleNameBn": { "type": "string", "maxLength": 150 },
+        "assignedRoles": { "type": "array" },
+        "permissions": { "type": "array" },
+        "customGrantedPermissions": { "type": "array" },
+        "revokedPermissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "startAt": { "type": "string", "maxLength": 30 },
+        "expiresAt": { "type": "string", "maxLength": 30 },
+        "startAtTs": { "type": "string", "format": "date-time" },
+        "expiresAtTs": { "type": "string", "format": "date-time" },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "grantedByName": { "type": "string", "maxLength": 150 },
+        "assignedAt": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "adminRole", "createdAt"]
+    },
+    "AdminRoleDefinition": {
+      "title": "AdminRoleDefinition",
+      "description": "Custom or system-defined administrative role templates with permission sets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 80 },
+        "nameBn": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "descriptionBn": { "type": "string", "maxLength": 500 },
+        "defaultPermissions": { "type": "array" },
+        "isSystem": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "nameBn", "defaultPermissions", "isSystem", "isActive"]
+    },
+    "MemberPublic": {
+      "title": "MemberPublic",
+      "description": "Publicly visible non-sensitive directory record for approved SAUDAS members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "serialNo": { "type": "number" },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "committeeType": { "type": "string", "enum": ["executive", "general", "advisory"] },
+        "area": { "type": "string", "maxLength": 200 },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
+        "profession": { "type": "string", "maxLength": 150 },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "photoUpdatedAt": { "type": "string", "maxLength": 60 },
+        "publicContactConsent": { "type": "boolean" },
+        "phoneVisibilityConsent": { "type": "boolean" },
+        "phoneVisibilityApproved": { "type": "boolean" },
+        "phoneVisibilityStatus": { "type": "string", "enum": ["approved", "pending_review", "consent_missing", "revoked", "hidden"] },
+        "whatsappConsent": { "type": "boolean" },
+        "whatsappEnabled": { "type": "boolean" },
+        "bloodGroupConsent": { "type": "boolean" },
+        "publicPhone": { "type": "string", "maxLength": 30 },
+        "isAvailableForBlood": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["approved", "suspended", "banned", "expired"] },
+        "statusReason": { "type": "string", "maxLength": 300 },
+        "statusUpdatedAt": { "type": "string", "maxLength": 50 },
+        "statusUpdatedByUid": { "type": "string", "maxLength": 128 },
+        "joinedDate": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "memberIdCode", "name", "designation", "committeeType", "area", "bloodGroup", "status"]
+    },
+    "MemberPrivate": {
+      "title": "MemberPrivate",
+      "description": "PII-isolated private profile information accessible only to the owner or authorized admins",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 150 },
+        "fatherName": { "type": "string", "maxLength": 150 },
+        "motherName": { "type": "string", "maxLength": 150 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "phoneNumber": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 300 },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "area": { "type": "string", "maxLength": 150 },
+        "dob": { "type": "string", "maxLength": 30 },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
+        "profession": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "photoUpdatedAt": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "enum": ["super_admin", "administrator", "member_admin", "finance_admin", "blood_coordinator", "content_admin", "communication_admin", "messenger_moderator", "id_card_admin", "application_review_admin", "custom_admin", "member", "pending", "rejected", "suspended", "banned", "expired"] },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected", "suspended", "banned", "expired"] },
+        "statusReason": { "type": "string", "maxLength": 300 },
+        "statusUpdatedAt": { "type": "string", "maxLength": 50 },
+        "statusUpdatedByUid": { "type": "string", "maxLength": 128 },
+        "publicContactConsent": { "type": "boolean" },
+        "phoneVisibilityConsent": { "type": "boolean" },
+        "phoneVisibilityApproved": { "type": "boolean" },
+        "phoneVisibilityStatus": { "type": "string", "enum": ["approved", "pending_review", "consent_missing", "revoked", "hidden"] },
+        "whatsappConsent": { "type": "boolean" },
+        "whatsappEnabled": { "type": "boolean" },
+        "bloodGroupConsent": { "type": "boolean" },
+        "isAvailableForBlood": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "phone", "status", "role"]
+    },
+    "MemberApplication": {
+      "title": "MemberApplication",
+      "description": "Membership application workflow entity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "fatherName": { "type": "string", "maxLength": 150 },
+        "motherName": { "type": "string", "maxLength": 150 },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 300 },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "area": { "type": "string", "maxLength": 150 },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
+        "bloodGroupConsent": { "type": "boolean" },
+        "profession": { "type": "string", "maxLength": 150 },
+        "dob": { "type": "string", "maxLength": 30 },
+        "joinReason": { "type": "string", "maxLength": 1000 },
+        "requestedDesignation": { "type": "string", "maxLength": 120 },
+        "committeeType": { "type": "string", "enum": ["executive", "general", "advisory"] },
+        "agreedRules": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] },
+        "assignedMemberId": { "type": "string", "maxLength": 40 },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantUid", "fullName", "phone", "address", "bloodGroup", "profession", "joinReason", "agreedRules", "status"]
+    },
+    "Designation": {
+      "title": "Designation",
+      "description": "Official organizational designation definitions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "committeeType": { "type": "string", "enum": ["executive", "general", "advisory"] },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["title", "committeeType", "sortOrder", "isActive"]
+    },
+    "BloodRequest": {
+      "title": "BloodRequest",
+      "description": "Emergency blood donation requests from members or signed-in registered users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "requestIdCode": { "type": "string", "maxLength": 40 },
+        "applicationId": { "type": "string", "maxLength": 40 },
+        "applicationType": { "type": "string", "enum": ["blood"] },
+        "applicantType": { "type": "string", "enum": ["member", "registered_user"] },
+        "applicantMemberId": { "type": "string", "maxLength": 60 },
+        "patientName": { "type": "string", "maxLength": 150 },
+        "isAnonymized": { "type": "boolean" },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
+        "unitsNeeded": { "type": "number" },
+        "hospital": { "type": "string", "maxLength": 200 },
+        "hospitalAddress": { "type": "string", "maxLength": 300 },
+        "location": { "type": "string", "maxLength": 200 },
+        "neededDate": { "type": "string", "maxLength": 30 },
+        "neededTime": { "type": "string", "maxLength": 40 },
+        "patientCondition": { "type": "string", "maxLength": 500 },
+        "expiresAt": { "type": "string", "maxLength": 30 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "urgency": { "type": "string", "enum": ["critical", "high", "normal"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "under_review",
+            "approved",
+            "searching_donor",
+            "donor_found",
+            "completed",
+            "fulfilled",
+            "cancelled",
+            "rejected",
+            "expired"
+          ]
+        },
+        "adminRemarks": { "type": "string", "maxLength": 500 },
+        "nextSteps": { "type": "string", "maxLength": 500 },
+        "closingRemarks": { "type": "string", "maxLength": 500 },
+        "assignedAdminUid": { "type": "string", "maxLength": 128 },
+        "assignedAdminName": { "type": "string", "maxLength": 150 },
+        "lastActionAt": { "type": "string", "maxLength": 50 },
+        "statusHistory": { "type": "array" },
+        "postedByUid": { "type": "string", "maxLength": 128 },
+        "postedBy": { "type": "string", "maxLength": 150 },
+        "postedAt": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientName", "bloodGroup", "unitsNeeded", "hospital", "location", "neededDate", "contactPerson", "contactPhone", "urgency", "status", "postedByUid"]
+    },
+    "EventProgram": {
+      "title": "EventProgram",
+      "description": "Published charitable events and programs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "date": { "type": "string", "maxLength": 30 },
+        "time": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["blood_camp", "food_distribution", "medical", "education", "relief", "community"] },
+        "bannerImage": { "type": "string", "maxLength": 150000 },
+        "galleryImages": { "type": "array" },
+        "organizer": { "type": "string", "maxLength": 150 },
+        "registrationDetails": { "type": "string", "maxLength": 500 },
+        "budget": { "type": "string", "maxLength": 120 },
+        "linkedProposalId": { "type": "string", "maxLength": 128 },
+        "proposalStatus": {
+          "type": "string",
+          "enum": ["pending", "pending_review", "approved", "approved_scheduled", "completed", "rejected", "cancelled"]
+        },
+        "status": { "type": "string", "enum": ["upcoming", "completed"] },
+        "published": { "type": "boolean" },
+        "postedBy": { "type": "string", "maxLength": 150 },
+        "postedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "date", "location", "category", "status", "published"]
+    },
+    "EventProposal": {
+      "title": "EventProposal",
+      "description": "Member-submitted event proposals requiring admin approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "date": { "type": "string", "maxLength": 30 },
+        "time": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["blood_camp", "food_distribution", "medical", "education", "relief", "community"] },
+        "bannerImage": { "type": "string", "maxLength": 150000 },
+        "organizer": { "type": "string", "maxLength": 150 },
+        "budget": { "type": "string", "maxLength": 120 },
+        "registrationDetails": { "type": "string", "maxLength": 500 },
+        "proposerUid": { "type": "string", "maxLength": 128 },
+        "proposerName": { "type": "string", "maxLength": 150 },
+        "proposerMemberId": { "type": "string", "maxLength": 60 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "pending_review", "approved", "approved_scheduled", "completed", "rejected", "cancelled"]
+        },
+        "adminNotes": { "type": "string", "maxLength": 500 },
+        "linkedEventId": { "type": "string", "maxLength": 128 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "date", "location", "category", "proposerUid", "status"]
+    },
+    "PaymentAccount": {
+      "title": "PaymentAccount",
+      "description": "Dynamic official payment methods managed by admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["bkash", "nagad", "rocket", "bank"] },
+        "name": { "type": "string", "maxLength": 150 },
+        "accountNumber": { "type": "string", "maxLength": 60 },
+        "accountHolder": { "type": "string", "maxLength": 150 },
+        "branch": { "type": "string", "maxLength": 150 },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "name", "accountNumber", "instructions", "isActive"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Private donation transaction records accessible only to donor owner and finance/super admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "donorUid": { "type": "string", "maxLength": 128 },
+        "donorName": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "senderAccountNumber": { "type": "string", "maxLength": 60 },
+        "paymentDate": { "type": "string", "maxLength": 30 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "publicRecognitionConsent": { "type": "boolean" },
+        "isAnonymous": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["donorName", "phone", "amount", "paymentMethod", "transactionId", "senderAccountNumber", "paymentDate", "status"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Admin-only organizational expense records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 30 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "receiptUrl": { "type": "string", "maxLength": 150000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 150 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "amount", "date", "createdByUid", "approvalStatus"]
+    },
+    "AssistanceApplication": {
+      "title": "AssistanceApplication",
+      "description": "Strictly private humanitarian assistance requests from members or signed-in registered users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 40 },
+        "applicationType": { "type": "string", "enum": ["humanitarian"] },
+        "applicantType": { "type": "string", "enum": ["member", "registered_user"] },
+        "applicantMemberId": { "type": "string", "maxLength": 60 },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "applicantName": { "type": "string", "maxLength": 150 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 300 },
+        "area": { "type": "string", "maxLength": 150 },
+        "emergencyContact": { "type": "string", "maxLength": 150 },
+        "supportDetails": { "type": "string", "maxLength": 500 },
+        "submittedDate": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "enum": ["medical", "food", "financial", "education", "emergency_relief", "other"] },
+        "description": { "type": "string", "maxLength": 2000 },
+        "documentUrl": { "type": "string", "maxLength": 150000 },
+        "requestedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "approved", "rejected", "provided", "cancelled"] },
+        "reviewerNotes": { "type": "string", "maxLength": 500 },
+        "nextSteps": { "type": "string", "maxLength": 500 },
+        "closingRemarks": { "type": "string", "maxLength": 500 },
+        "assignedAdminUid": { "type": "string", "maxLength": 128 },
+        "assignedAdminName": { "type": "string", "maxLength": 150 },
+        "lastActionAt": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantUid", "applicantName", "contactPhone", "address", "category", "description", "status"]
+    },
+    "ApplicationAction": {
+      "title": "ApplicationAction",
+      "description": "Public applicant-visible chronological timeline step for humanitarian or blood requests (zero internal admin notes)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "applicationDocId": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 40 },
+        "applicationType": { "type": "string", "enum": ["humanitarian", "blood"] },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 40 },
+        "actionTitle": { "type": "string", "maxLength": 200 },
+        "publicComment": { "type": "string", "maxLength": 1000 },
+        "nextSteps": { "type": "string", "maxLength": 500 },
+        "closingRemarks": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 150 },
+        "actorType": { "type": "string", "enum": ["admin", "applicant"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationDocId", "applicationType", "applicantUid", "status", "actionTitle", "actorUid", "actorName", "actorType", "createdAt"]
+    },
+    "ApplicationInternalNote": {
+      "title": "ApplicationInternalNote",
+      "description": "Strictly admin-only confidential internal notes on humanitarian or blood applications (never exposed to applicants)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "applicationDocId": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 40 },
+        "applicationType": { "type": "string", "enum": ["humanitarian", "blood"] },
+        "note": { "type": "string", "maxLength": 1500 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationDocId", "applicationType", "note", "authorUid", "authorName", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Public and member notices managed by admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 3000 },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "audience": { "type": "string", "enum": ["public", "members"] },
+        "published": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "priority", "audience", "published"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time community messenger messages restricted to authenticated active members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 150 },
+        "senderDesignation": { "type": "string", "maxLength": 120 },
+        "senderAvatar": { "type": "string", "maxLength": 150000 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "category": { "type": "string", "enum": ["general", "blood_urgent", "announcement"] },
+        "reported": { "type": "boolean" },
+        "moderatedHidden": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "senderName", "content", "category", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Member-specific or broadcast in-app notifications with read status tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientMemberId": { "type": "string", "maxLength": 60 },
+        "type": {
+          "type": "string",
+          "enum": ["blood_request", "assistance", "announcement", "event", "membership", "notice", "messenger", "donation", "admin_alert", "admin_role", "user_signup"]
+        },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "link": { "type": "string", "maxLength": 200 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 150 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorPhotoUrl": { "type": "string", "maxLength": 2000 },
+        "registeredAt": { "type": "string", "maxLength": 50 },
+        "isRead": { "type": "boolean" },
+        "readAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "isRead", "createdAt"]
+    },
+    "NotificationRead": {
+      "title": "NotificationRead",
+      "description": "Per-user read receipt for shared broadcast notifications so reading never affects other members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "notifId": { "type": "string", "maxLength": 128 },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "notifId", "readAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Media gallery photos and video links with consent verification and optional event linkage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "category": {
+          "type": "string",
+          "enum": ["activity", "humanitarian", "blood_camp", "education_medical", "awareness", "event", "relief", "video"]
+        },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "mediaUrl": { "type": "string", "maxLength": 150000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 150000 },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventName": { "type": "string", "maxLength": 200 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "displayOrder": { "type": "number" },
+        "isFeatured": { "type": "boolean" },
+        "hasBeneficiaryConsent": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "hasBeneficiaryConsent", "published"]
+    },
+    "HomepageBanner": {
+      "title": "HomepageBanner",
+      "description": "Dynamic homepage hero slider banner managed by content admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "bannerId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "buttonText": { "type": "string", "maxLength": 80 },
+        "destinationUrl": { "type": "string", "maxLength": 500 },
+        "displayOrder": { "type": "number" },
+        "displayDuration": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "objectFit": { "type": "string", "enum": ["cover", "contain"] },
+        "objectPosition": {
+          "type": "string",
+          "enum": ["center", "top", "bottom", "left", "right", "top_left", "top_right", "bottom_left", "bottom_right"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "imageUrl", "displayOrder", "displayDuration", "isActive", "objectFit", "objectPosition"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable audit log of sensitive administrative actions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 200 },
+        "actionType": { "type": "string", "maxLength": 100 },
+        "affectedCollection": { "type": "string", "maxLength": 100 },
+        "affectedRecordId": { "type": "string", "maxLength": 128 },
+        "previousValue": { "type": "string", "maxLength": 2000 },
+        "newValue": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "actionType", "affectedCollection", "affectedRecordId", "createdAt"]
+    },
+    "OrganizationSetting": {
+      "title": "OrganizationSetting",
+      "description": "Public contact, office address, and organization configuration",
+      "type": "object",
+      "properties": {
+        "orgNameBn": { "type": "string", "maxLength": 200 },
+        "orgNameEn": { "type": "string", "maxLength": 200 },
+        "centralOfficeAddress": { "type": "string", "maxLength": 300 },
+        "hotlineNumber": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 150 },
+        "headerNoticeText": { "type": "string", "maxLength": 300 },
+        "logoUrl": { "type": "string", "maxLength": 150000 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgNameBn", "centralOfficeAddress", "hotlineNumber", "email"]
+    },
+    "MemberIdCard": {
+      "title": "MemberIdCard",
+      "description": "Private official two-sided digital member ID card record strictly restricted to owner approved member or member admins",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "cardNumber": { "type": "string", "maxLength": 60 },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "fatherName": { "type": "string", "maxLength": 150 },
+        "motherName": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "area": { "type": "string", "maxLength": 200 },
+        "presentAddress": { "type": "string", "maxLength": 300 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "dob": { "type": "string", "maxLength": 30 },
+        "joinedDate": { "type": "string", "maxLength": 30 },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"] },
+        "bloodGroupConsent": { "type": "boolean" },
+        "publicContactConsent": { "type": "boolean" },
+        "phoneVisibilityConsent": { "type": "boolean" },
+        "phoneVisibilityApproved": { "type": "boolean" },
+        "phoneVisibilityStatus": { "type": "string", "enum": ["approved", "pending_review", "consent_missing", "revoked", "hidden"] },
+        "whatsappConsent": { "type": "boolean" },
+        "whatsappEnabled": { "type": "boolean" },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "photoUpdatedAt": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "phoneNumber": { "type": "string", "maxLength": 30 },
+        "verificationToken": { "type": "string", "maxLength": 128 },
+        "issueDate": { "type": "string", "maxLength": 30 },
+        "issueTime": { "type": "string", "maxLength": 30 },
+        "expiryDate": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked", "expired"] },
+        "memberStatus": { "type": "string", "enum": ["approved", "suspended", "banned", "expired"] },
+        "reissueCount": { "type": "number" },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "revokedReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "memberId", "uid", "memberIdCode", "cardNumber", "fullName", "designation", "bloodGroup", "bloodGroupConsent", "verificationToken", "issueDate", "expiryDate", "status", "memberStatus", "reissueCount", "issuedByUid"]
+    },
+    "IdCardVerification": {
+      "title": "IdCardVerification",
+      "description": "Consent-safe token lookup record for QR code card verification resolved strictly by exact verification token (list disabled)",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 128 },
+        "cardId": { "type": "string", "maxLength": 128 },
+        "cardNumber": { "type": "string", "maxLength": 60 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "orgName": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "area": { "type": "string", "maxLength": 200 },
+        "photo": { "type": "string", "maxLength": 150000 },
+        "photoUpdatedAt": { "type": "string", "maxLength": 60 },
+        "publicContactConsent": { "type": "boolean" },
+        "phoneVisibilityConsent": { "type": "boolean" },
+        "phoneVisibilityApproved": { "type": "boolean" },
+        "phoneVisibilityStatus": { "type": "string", "enum": ["approved", "pending_review", "consent_missing", "revoked", "hidden"] },
+        "whatsappConsent": { "type": "boolean" },
+        "whatsappEnabled": { "type": "boolean" },
+        "publicPhone": { "type": "string", "maxLength": 30 },
+        "memberStatus": { "type": "string", "enum": ["approved", "suspended", "banned", "expired"] },
+        "cardStatus": { "type": "string", "enum": ["active", "suspended", "revoked", "expired"] },
+        "validityStatus": { "type": "string", "enum": ["valid", "expired", "suspended", "revoked", "invalid"] },
+        "revokedReason": { "type": "string", "maxLength": 300 },
+        "issueDate": { "type": "string", "maxLength": 30 },
+        "expiryDate": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "cardId", "memberIdCode", "orgName", "validityStatus", "issueDate", "expiryDate", "updatedAt"]
+    },
+    "RegisteredUser": {
+      "title": "RegisteredUser",
+      "description": "Tracked Firebase/Google registered user account before and after membership conversion",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 150 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 2000 },
+        "providerId": { "type": "string", "maxLength": 80 },
+        "accountRole": {
+          "type": "string",
+          "enum": ["registered_user", "member", "super_admin", "administrator", "member_admin", "finance_admin", "blood_coordinator", "content_admin", "communication_admin", "messenger_moderator", "id_card_admin", "application_review_admin", "custom_admin", "pending", "rejected", "suspended", "banned", "expired"]
+        },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "membershipStatus": { "type": "string", "enum": ["not_a_member", "pending", "approved", "rejected", "suspended", "banned", "expired"] },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "registeredAt": { "type": "string", "maxLength": 50 },
+        "lastLoginAt": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "providerId", "accountRole", "accountStatus", "membershipStatus", "registeredAt", "lastLoginAt"]
+    },
+    "UidMemberLink": {
+      "title": "UidMemberLink",
+      "description": "Unique 1-to-1 lock mapping a Firebase Auth UID to at most one SAUDAS member record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "claimEmailKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "memberId", "memberIdCode", "updatedAt"]
+    },
+    "MemberDirectoryPrivate": {
+      "title": "MemberDirectoryPrivate",
+      "description": "Admin-only private directory contact & verification metadata for unlinked and linked members (strictly isolated from members_public)",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "emailLower": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "phoneNumber": { "type": "string", "maxLength": 30 },
+        "needsVerification": { "type": "boolean" },
+        "verificationNote": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "updatedAt"]
+    },
+    "MemberEmailClaim": {
+      "title": "MemberEmailClaim",
+      "description": "Admin-managed normalized email claim index enabling safe verified Google Sign-In auto-matching strictly when unique and unlinked",
+      "type": "object",
+      "properties": {
+        "emailKey": { "type": "string", "maxLength": 128 },
+        "emailLower": { "type": "string", "maxLength": 200 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "memberIdCode": { "type": "string", "maxLength": 40 },
+        "isUnique": { "type": "boolean" },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emailKey", "emailLower", "memberId", "memberIdCode", "isUnique", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/RegisteredUser" },
+      "description": "Registered Google/Firebase user accounts tracked prior to and across membership conversion"
+    },
+    "/uid_member_links/{uid}": {
+      "schema": { "$ref": "#/entities/UidMemberLink" },
+      "description": "Unique 1-to-1 Firebase UID to Member Record index preventing duplicate member links per UID"
+    },
+    "/member_directory_private/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberDirectoryPrivate" },
+      "description": "Admin-only private directory contact & account-verification metadata for SAUDAS members"
+    },
+    "/member_email_claims/{emailKey}": {
+      "schema": { "$ref": "#/entities/MemberEmailClaim" },
+      "description": "Normalized email claim records allowing verified single-doc lookup only when email is unique and unlinked"
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Verified administrative role and permission assignments linked to existing members"
+    },
+    "/admin_roles/{roleId}": {
+      "schema": { "$ref": "#/entities/AdminRoleDefinition" },
+      "description": "Custom administrative role definitions created by Super Admins"
+    },
+    "/members_public/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberPublic" },
+      "description": "Public directory profiles containing zero private PII"
+    },
+    "/members_private/{uid}": {
+      "schema": { "$ref": "#/entities/MemberPrivate" },
+      "description": "Private PII profiles isolated per user UID"
+    },
+    "/member_applications/{appId}": {
+      "schema": { "$ref": "#/entities/MemberApplication" },
+      "description": "Membership registration and approval queue"
+    },
+    "/designations/{designationId}": {
+      "schema": { "$ref": "#/entities/Designation" },
+      "description": "Dynamic organizational designations"
+    },
+    "/blood_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BloodRequest" },
+      "description": "Emergency blood requests with admin verification workflow"
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/EventProgram" },
+      "description": "Published events and charitable programs"
+    },
+    "/event_proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/EventProposal" },
+      "description": "Member-submitted event proposals pending review"
+    },
+    "/payment_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PaymentAccount" },
+      "description": "Dynamic official payment accounts"
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Private donor transaction records"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Admin-only financial expense records"
+    },
+    "/assistance_applications/{appId}": {
+      "schema": { "$ref": "#/entities/AssistanceApplication" },
+      "description": "Private humanitarian assistance requests"
+    },
+    "/application_actions/{actionId}": {
+      "schema": { "$ref": "#/entities/ApplicationAction" },
+      "description": "Chronological applicant-visible timeline steps for humanitarian & blood applications"
+    },
+    "/application_internal_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/ApplicationInternalNote" },
+      "description": "Admin-only private internal notes isolated from applicants"
+    },
+    "/announcements/{noticeId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official notices and announcements"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Authenticated active-member community messenger messages"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications per user"
+    },
+    "/notification_reads/{readId}": {
+      "schema": { "$ref": "#/entities/NotificationRead" },
+      "description": "Per-user read receipts for broadcast notifications"
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Media gallery items"
+    },
+    "/homepageBanners/{bannerId}": {
+      "schema": { "$ref": "#/entities/HomepageBanner" },
+      "description": "Dynamic homepage hero banner slides"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit log records"
+    },
+    "/organization_settings/{docId}": {
+      "schema": { "$ref": "#/entities/OrganizationSetting" },
+      "description": "Organization metadata and contact details"
+    },
+    "/member_id_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/MemberIdCard" },
+      "description": "Private digital member ID cards accessible only to the owning approved member or member/super admins"
+    },
+    "/id_card_verifications/{verificationToken}": {
+      "schema": { "$ref": "#/entities/IdCardVerification" },
+      "description": "Zero-PII token lookup records for QR code card verification (get only, no list)"
+    }
+  }
+}
