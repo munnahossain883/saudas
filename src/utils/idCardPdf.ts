@@ -26,12 +26,22 @@ function drawPrecisionCropMarks(
   pdf.setLineWidth(0.2);
 
   // Dashed cutting outline flush to card boundary
-  if (typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern === 'function') {
-    (pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }).setLineDashPattern([1.5, 1.5], 0);
+  if (
+    typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void })
+      .setLineDashPattern === 'function'
+  ) {
+    (
+      pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }
+    ).setLineDashPattern([1.5, 1.5], 0);
   }
   pdf.rect(x - 0.15, y - 0.15, w + 0.3, h + 0.3, 'S');
-  if (typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern === 'function') {
-    (pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }).setLineDashPattern([], 0);
+  if (
+    typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void })
+      .setLineDashPattern === 'function'
+  ) {
+    (
+      pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }
+    ).setLineDashPattern([], 0);
   }
 
   pdf.setDrawColor(15, 23, 42);
@@ -53,10 +63,10 @@ function drawPrecisionCropMarks(
 
 /**
  * Generates a pure jsPDF document containing:
- * - `'cr80'` mode: Exactly 2 pages (Page 1 = Front Side, Page 2 = Back Side),
- *   each strictly sized at 85.60 mm x 53.98 mm Landscape with 0 mm margins and no blank pages.
- * - `'a4'` mode: Single A4 Portrait sheet with both Front & Back rendered at exact
- *   85.60 mm x 53.98 mm with corner crop marks and cutting guides.
+ * - `'cr80'` mode: Strictly 2 Portrait pages (Page 1 = Front Side, Page 2 = Back Side),
+ *   each strictly sized at 53.98 mm x 85.60 mm (Aspect Ratio 0.6306) with 0 mm margins and no blank pages.
+ * - `'a4'` mode: Single A4 Portrait sheet placing both Front & Back side-by-side at exact
+ *   53.98 mm x 85.60 mm with corner crop marks and cutting guides.
  */
 export function buildMemberIdCardPdf({
   frontPngDataUrl,
@@ -77,34 +87,37 @@ export function buildMemberIdCardPdf({
     const placements = computeA4SheetCardPlacements();
     const pageW = pdf.internal.pageSize.getWidth();
 
-    pdf.setFontSize(11);
+    pdf.setFontSize(11.5);
     pdf.setTextColor(15, 23, 42);
     pdf.text(
       'SAUDAS Official Digital Member ID Card - A4 Print & Cut Sheet',
       pageW / 2,
-      18,
+      24,
       { align: 'center' }
     );
     pdf.setFontSize(8.5);
     pdf.setTextColor(71, 85, 105);
     pdf.text(
-      `Member ID: ${memberIdCode}  |  Card No: ${cardNumber}  |  Exact CR80 Size: 85.60 mm x 53.98 mm (Ratio 1.586)`,
+      `Member ID: ${memberIdCode}  |  Card No: ${cardNumber}  |  CR80 Portrait Size: 53.98 mm x 85.60 mm (Ratio 0.6306)`,
       pageW / 2,
-      24,
+      30.5,
       { align: 'center' }
     );
 
-    // Front card at exact 85.60 x 53.98 mm
+    // Front card at exact 53.98 x 85.60 mm
     pdf.setFontSize(8.5);
     pdf.setTextColor(6, 95, 70);
-    pdf.text('FRONT SIDE (85.60 mm x 53.98 mm)', pageW / 2, placements.frontYMm - 4, {
-      align: 'center',
-    });
+    pdf.text(
+      'FRONT SIDE (53.98 x 85.60 mm)',
+      placements.frontXMm + placements.widthMm / 2,
+      placements.yMm - 5,
+      { align: 'center' }
+    );
     pdf.addImage(
       frontPngDataUrl,
       'PNG',
-      placements.xMm,
-      placements.frontYMm,
+      placements.frontXMm,
+      placements.yMm,
       placements.widthMm,
       placements.heightMm,
       'cr80-front',
@@ -112,23 +125,26 @@ export function buildMemberIdCardPdf({
     );
     drawPrecisionCropMarks(
       pdf,
-      placements.xMm,
-      placements.frontYMm,
+      placements.frontXMm,
+      placements.yMm,
       placements.widthMm,
       placements.heightMm,
       placements.cropMarkLenMm
     );
 
-    // Back card at exact 85.60 x 53.98 mm
+    // Back card at exact 53.98 x 85.60 mm
     pdf.setTextColor(30, 58, 138);
-    pdf.text('BACK SIDE (85.60 mm x 53.98 mm)', pageW / 2, placements.backYMm - 4, {
-      align: 'center',
-    });
+    pdf.text(
+      'BACK SIDE (53.98 x 85.60 mm)',
+      placements.backXMm + placements.widthMm / 2,
+      placements.yMm - 5,
+      { align: 'center' }
+    );
     pdf.addImage(
       backPngDataUrl,
       'PNG',
-      placements.xMm,
-      placements.backYMm,
+      placements.backXMm,
+      placements.yMm,
       placements.widthMm,
       placements.heightMm,
       'cr80-back',
@@ -136,44 +152,45 @@ export function buildMemberIdCardPdf({
     );
     drawPrecisionCropMarks(
       pdf,
-      placements.xMm,
-      placements.backYMm,
+      placements.backXMm,
+      placements.yMm,
       placements.widthMm,
       placements.heightMm,
       placements.cropMarkLenMm
     );
 
-    // Actual size & duplex printing instructions
-    pdf.setFontSize(8);
+    // Actual size & cutting instructions
+    const instrY = placements.yMm + placements.heightMm + 16;
+    pdf.setFontSize(8.5);
     pdf.setTextColor(71, 85, 105);
     pdf.text(
       'Print at 100% Actual Size (Disable "Fit to Page" / "Shrink to Fit").',
       pageW / 2,
-      196,
+      instrY,
       { align: 'center' }
     );
     pdf.text(
       'Cut carefully along the dashed outer guides & corner crop marks.',
       pageW / 2,
-      202,
+      instrY + 6,
       { align: 'center' }
     );
     return pdf;
   }
 
-  // Standard CR80 2-Page PDF (Page 1: Front, Page 2: Back, strictly 85.60 x 53.98 mm)
+  // Standard CR80 2-Page Portrait PDF (Page 1: Front, Page 2: Back, strictly 53.98 x 85.60 mm)
   const pdf = new jsPDF({
-    orientation: 'landscape',
+    orientation: 'portrait',
     unit: 'mm',
     format: [widthMm, heightMm],
     compress: true,
   });
 
-  // Page 1: ONLY Front Side (full-bleed 85.60 x 53.98 mm, 0 margin)
+  // Page 1: ONLY Front Side (full-bleed 53.98 x 85.60 mm, 0 margin)
   pdf.addImage(frontPngDataUrl, 'PNG', 0, 0, widthMm, heightMm, 'cr80-front', 'FAST');
 
-  // Page 2: ONLY Back Side (full-bleed 85.60 x 53.98 mm, 0 margin)
-  pdf.addPage([widthMm, heightMm], 'landscape');
+  // Page 2: ONLY Back Side (full-bleed 53.98 x 85.60 mm, 0 margin)
+  pdf.addPage([widthMm, heightMm], 'portrait');
   pdf.addImage(backPngDataUrl, 'PNG', 0, 0, widthMm, heightMm, 'cr80-back', 'FAST');
 
   return pdf;

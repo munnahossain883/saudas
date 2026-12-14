@@ -104,7 +104,7 @@
   }
 
   /* ----------------------------------------------------------------------- */
-  /* Digital Member ID Card — Exact CR80 (85.60mm x 53.98mm) Print Isolation */
+  /* Digital Member ID Card — Portrait CR80 (53.98mm x 85.60mm) Print Rules  */
   /* ----------------------------------------------------------------------- */
   body.printing-id-card .a4-only-guide {
     display: none !important;
@@ -112,7 +112,7 @@
 
   body.printing-id-card:not(.print-paper-a4),
   html:has(body.printing-id-card:not(.print-paper-a4)) {
-    width: 85.60mm !important;
+    width: 53.98mm !important;
     height: auto !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -127,8 +127,8 @@
   body.printing-id-card:not(.print-paper-a4) .printable-cards-grid {
     display: block !important;
     position: static !important;
-    width: 85.60mm !important;
-    max-width: 85.60mm !important;
+    width: 53.98mm !important;
+    max-width: 53.98mm !important;
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
@@ -145,8 +145,8 @@
   /* Strict 1-card-per-page pagination in CR80 mode (Page 1 = Front, Page 2 = Back, zero trailing page) */
   body.printing-id-card:not(.print-paper-a4) .printable-front-page {
     display: block !important;
-    width: 85.60mm !important;
-    height: 53.90mm !important;
+    width: 53.98mm !important;
+    height: 85.50mm !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
@@ -158,8 +158,8 @@
 
   body.printing-id-card:not(.print-paper-a4) .printable-back-page {
     display: block !important;
-    width: 85.60mm !important;
-    height: 53.90mm !important;
+    width: 53.98mm !important;
+    height: 85.50mm !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
@@ -169,16 +169,28 @@
     page-break-after: auto !important;
   }
 
-  body.printing-id-card:not(.print-paper-a4) .printable-card-target {
-    width: 85.60mm !important;
-    min-width: 85.60mm !important;
-    max-width: 85.60mm !important;
-    height: 53.90mm !important;
-    min-height: 53.90mm !important;
-    max-height: 53.90mm !important;
+  body.printing-id-card:not(.print-paper-a4) .id-card-print-slot {
+    display: block !important;
+    position: relative !important;
+    width: 53.98mm !important;
+    height: 85.50mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: hidden !important;
+  }
+
+  body.printing-id-card .printable-card-target {
+    width: 336px !important;
+    min-width: 336px !important;
+    max-width: 336px !important;
+    height: 532.82px !important;
+    min-height: 532.82px !important;
+    max-height: 532.82px !important;
     margin: 0 !important;
     box-shadow: none !important;
-    border-radius: 3.18mm !important;
+    transform: scale(0.6064) !important;
+    transform-origin: top left !important;
   }
 
   /* Front-only print mode removes Back Side and prevents trailing page break */
@@ -191,7 +203,7 @@
     page-break-after: auto !important;
   }
 
-  /* A4 Cutting-Guide Fallback Mode: Places exact 85.60mm x 53.98mm Front & Back on 1 A4 sheet */
+  /* A4 Cutting-Guide Mode: Places exact 53.98mm x 85.60mm Front & Back side-by-side on 1 A4 sheet */
   body.printing-id-card.print-paper-a4 .a4-only-guide {
     display: block !important;
   }
@@ -206,11 +218,12 @@
 
   body.printing-id-card.print-paper-a4 .printable-cards-grid {
     display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 10mm !important;
-    padding: 0 !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 14mm !important;
+    padding-top: 6mm !important;
   }
 
   body.printing-id-card.print-paper-a4 .printable-front-page,
@@ -224,15 +237,13 @@
     page-break-inside: avoid !important;
   }
 
-  body.printing-id-card.print-paper-a4 .printable-card-target {
-    width: 85.60mm !important;
-    min-width: 85.60mm !important;
-    max-width: 85.60mm !important;
-    height: 53.98mm !important;
-    min-height: 53.98mm !important;
-    max-height: 53.98mm !important;
+  body.printing-id-card.print-paper-a4 .id-card-print-slot {
+    display: block !important;
+    position: relative !important;
+    width: 53.98mm !important;
+    height: 85.60mm !important;
     margin: 0 !important;
-    box-shadow: none !important;
-    border-radius: 3.18mm !important;
+    padding: 0 !important;
+    overflow: hidden !important;
   }
 }

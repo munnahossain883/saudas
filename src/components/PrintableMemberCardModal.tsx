@@ -6,6 +6,8 @@ import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Award,
+  Calendar,
+  Clock,
   Download,
   Droplet,
   ExternalLink,
@@ -49,33 +51,33 @@ interface PrintableMemberCardModalProps {
   onClose: () => void;
 }
 
-const CR80_CARD_STYLE: React.CSSProperties = {
-  width: `${CR80_CARD_SPEC.widthMm.toFixed(2)}mm`,
-  minWidth: `${CR80_CARD_SPEC.widthMm.toFixed(2)}mm`,
-  maxWidth: `${CR80_CARD_SPEC.widthMm.toFixed(2)}mm`,
-  height: `${CR80_CARD_SPEC.heightMm.toFixed(2)}mm`,
-  minHeight: `${CR80_CARD_SPEC.heightMm.toFixed(2)}mm`,
-  maxHeight: `${CR80_CARD_SPEC.heightMm.toFixed(2)}mm`,
-  borderRadius: `${CR80_CARD_SPEC.cornerRadiusMm.toFixed(2)}mm`,
+// Uniform Portrait CR80 Ratio (53.98 / 85.60 = 0.6306) applied identically to Front & Back
+const PORTRAIT_CR80_CARD_STYLE: React.CSSProperties = {
+  width: `${CR80_CARD_SPEC.screenPreviewWidthPx}px`,
+  minWidth: `${CR80_CARD_SPEC.screenPreviewWidthPx}px`,
+  maxWidth: `${CR80_CARD_SPEC.screenPreviewWidthPx}px`,
+  height: `${CR80_CARD_SPEC.screenPreviewHeightPx}px`,
+  minHeight: `${CR80_CARD_SPEC.screenPreviewHeightPx}px`,
+  maxHeight: `${CR80_CARD_SPEC.screenPreviewHeightPx}px`,
   boxSizing: 'border-box',
 };
 
-const SaudasOfficialSeal: React.FC<{ sizeClass?: string }> = ({ sizeClass = 'w-8 h-8' }) => (
+const SaudasOfficialSeal: React.FC<{ sizeClass?: string }> = ({ sizeClass = 'w-10 h-10' }) => (
   <svg
     viewBox="0 0 120 120"
     className={`${sizeClass} select-none pointer-events-none`}
     aria-label="সাউদাস অফিসিয়াল সিল"
   >
-    <circle cx="60" cy="60" r="54" fill="none" stroke="#1e3a8a" strokeWidth="3" strokeDasharray="4 2" />
-    <circle cx="60" cy="60" r="46" fill="#ecfdf5" fillOpacity="0.92" stroke="#047857" strokeWidth="2" />
-    <circle cx="60" cy="60" r="31" fill="none" stroke="#1d4ed8" strokeWidth="1.2" strokeOpacity="0.45" />
+    <circle cx="60" cy="60" r="54" fill="none" stroke="#1e3a8a" strokeWidth="2.5" strokeDasharray="4 2" />
+    <circle cx="60" cy="60" r="46" fill="#ecfdf5" fillOpacity="0.9" stroke="#047857" strokeWidth="1.5" />
+    <circle cx="60" cy="60" r="32" fill="none" stroke="#1d4ed8" strokeWidth="1" strokeOpacity="0.45" />
     <text x="60" y="29" textAnchor="middle" fontSize="8" fontWeight="bold" fill="#1e3a8a">
       সামাজিক উন্নয়ন সংস্থা
     </text>
-    <text x="60" y="57" textAnchor="middle" fontSize="14" fontWeight="900" fill="#065f46">
+    <text x="60" y="57" textAnchor="middle" fontSize="13" fontWeight="900" fill="#065f46">
       SAUDAS
     </text>
-    <text x="60" y="72" textAnchor="middle" fontSize="8" fontWeight="bold" fill="#1d4ed8">
+    <text x="60" y="71" textAnchor="middle" fontSize="8" fontWeight="bold" fill="#1d4ed8">
       অফিসিয়াল সিল
     </text>
     <text x="60" y="96" textAnchor="middle" fontSize="8" fontWeight="bold" fill="#064e3b">
@@ -135,6 +137,8 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
       resolvedLogo,
       qrDataUrl,
       consentedBloodGroup,
+      presidentName,
+      secretaryName,
       onEnlargeQr,
     },
     ref
@@ -150,23 +154,25 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
 
     const displayUnifiedAddress = (card.area || card.presentAddress || '').trim();
     const displayPhone = (card.phone || '').trim();
+    const displayJoined = (card.joinedDate || '').trim();
+    const displayIssueTime = (card.issueTime || '').trim();
 
     return (
       <div
         ref={ref}
         data-testid="id-card-front"
-        style={CR80_CARD_STYLE}
-        className="printable-card-target bg-white shadow-lg border-[1.5px] border-emerald-700 overflow-hidden relative text-slate-800 flex flex-col justify-between shrink-0 select-none"
+        style={PORTRAIT_CR80_CARD_STYLE}
+        className="printable-card-target bg-white rounded-2xl shadow-xl border-2 border-emerald-700 overflow-hidden relative text-slate-800 flex flex-col justify-between shrink-0 select-none"
       >
         {isInactive && (
           <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
             <span
-              className={`px-3 py-1 rounded-lg border-2 font-black text-xs -rotate-12 bg-white/90 ${
+              className={`px-4 py-1.5 rounded-xl border-4 font-black text-base -rotate-12 bg-white/85 ${
                 isSuspended
-                  ? 'border-amber-600 text-amber-700'
+                  ? 'border-amber-600/85 text-amber-700'
                   : isExpired
-                  ? 'border-orange-600 text-orange-700'
-                  : 'border-red-600 text-red-600'
+                  ? 'border-orange-600/85 text-orange-700'
+                  : 'border-red-600/85 text-red-600'
               }`}
             >
               {isSuspended
@@ -178,151 +184,176 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
           </div>
         )}
 
-        {/* Front Header (Matched 36px height with Back Header) */}
+        {/* Dark Navy Top Lanyard Slot Border (Matched height with Back) */}
+        <div className="bg-slate-900 h-[18px] shrink-0 flex items-center justify-center">
+          <div className="w-12 h-1.5 rounded-full bg-slate-700 border border-slate-600" />
+        </div>
+
+        {/* Header: Emerald Green & Navy Gradient (Matched height with Back) */}
         <div
-          className="h-[36px] shrink-0 text-white px-2.5 border-b-[1.5px] border-blue-400 flex items-center justify-between gap-2"
+          className="text-white px-3 py-2 border-b-2 border-blue-400 shrink-0"
           style={{
             background: 'linear-gradient(135deg, #065f46 0%, #047857 52%, #1e3a8a 100%)',
           }}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-2">
             <img
               src={resolvedLogo}
               alt="সাউদাস লোগো"
-              className="w-[24px] h-[24px] rounded-md bg-white p-[1.5px] border border-blue-200/70 shrink-0 object-contain"
+              className="w-9 h-9 rounded-xl bg-white p-0.5 border border-blue-200/60 shrink-0 object-contain"
             />
             <div className="min-w-0 text-left">
-              <h2 className="text-[8.8px] font-black text-white leading-[1.15] truncate">
+              <h2 className="text-[11px] font-black text-white leading-tight truncate">
                 সামাজিক উন্নয়ন দাতব্য সংস্থা – সাউদাস
               </h2>
-              <p className="text-[5.7px] font-bold tracking-[0.06em] text-blue-100 uppercase leading-tight truncate">
+              <p className="text-[7px] font-bold tracking-wider text-blue-100 uppercase leading-tight mt-0.5 truncate">
                 SOCIAL DEVELOPMENT AID ORGANIZATION – SAUDAS
               </p>
+              <p className="text-[8.5px] text-emerald-200 font-semibold mt-0.5 leading-none">
+                অফিসিয়াল ডিজিটাল সদস্য পরিচয়পত্র
+              </p>
             </div>
-          </div>
-
-          <div
-            className={`shrink-0 px-1.5 py-[2px] rounded text-[6.5px] font-extrabold border flex items-center gap-0.5 ${
-              isSuspended
-                ? 'bg-amber-500/20 border-amber-300 text-amber-100'
-                : isExpired
-                ? 'bg-orange-500/20 border-orange-300 text-orange-100'
-                : isRevoked
-                ? 'bg-red-500/25 border-red-300 text-red-100'
-                : 'bg-emerald-400/20 border-emerald-200/60 text-emerald-50'
-            }`}
-          >
-            <ShieldCheck className="w-[8px] h-[8px] shrink-0" />
-            <span>
-              {isSuspended
-                ? 'স্থগিত'
-                : isExpired
-                ? 'মেয়াদোত্তীর্ণ'
-                : isRevoked
-                ? 'বাতিল'
-                : 'সক্রিয় সদস্য'}
-            </span>
           </div>
         </div>
 
-        {/* Front Body (Landscape 3-Column CR80 Layout) */}
-        <div className="flex-1 min-h-0 px-2.5 py-[6px] flex items-center gap-2 bg-gradient-to-br from-white via-emerald-50/20 to-blue-50/30">
-          {/* Left Rail: Member Photo + ID Badge */}
-          <div className="w-[62px] shrink-0 flex flex-col items-center justify-center">
-            <div className="relative">
-              <img
-                src={resolvedPhoto}
-                alt={card.fullName}
-                className="w-[56px] h-[68px] rounded-md object-cover border-[1.5px] border-emerald-700 shadow-xs bg-slate-100"
-              />
-              {consentedBloodGroup && (
-                <span
-                  data-testid="card-blood-group-badge"
-                  className="absolute -bottom-1 -right-1 px-1 py-[1px] rounded bg-red-600 text-white text-[6.5px] font-black shadow-xs flex items-center gap-[1px] border border-white leading-none"
-                >
-                  <Droplet className="w-[6px] h-[6px] fill-white" />
-                  <span>{consentedBloodGroup}</span>
+        {/* Member ID & Status Strip (Matched height with Back) */}
+        <div className="bg-gradient-to-r from-emerald-50 via-white to-blue-50 px-3 py-1 flex items-center justify-between text-[9.5px] font-bold border-b border-emerald-200 shrink-0">
+          <span className="font-mono text-blue-950">{card.memberIdCode}</span>
+          <span
+            className={`flex items-center gap-1 ${
+              isSuspended
+                ? 'text-amber-700'
+                : isExpired
+                ? 'text-orange-700'
+                : isRevoked
+                ? 'text-red-700'
+                : 'text-emerald-700'
+            }`}
+          >
+            <ShieldCheck className="w-3 h-3" />
+            <span>
+              {isSuspended
+                ? 'সাময়িক স্থগিত'
+                : isExpired
+                ? 'মেয়াদোত্তীর্ণ'
+                : isRevoked
+                ? 'বাতিলকৃত'
+                : 'সক্রিয় সদস্য ✓'}
+            </span>
+          </span>
+        </div>
+
+        {/* Main Identity Body */}
+        <div className="px-3 py-2 flex flex-col items-center text-center flex-1 min-h-0">
+          {/* Centered Member Photo & Blood Group Badge */}
+          <div className="relative mb-1 shrink-0">
+            <img
+              src={resolvedPhoto}
+              alt={card.fullName}
+              className="w-16 h-16 rounded-2xl object-cover border-[2.5px] border-emerald-700 shadow-sm bg-slate-100"
+            />
+            {consentedBloodGroup && (
+              <span
+                data-testid="card-blood-group-badge"
+                className="absolute -bottom-1 -right-2 px-1.5 py-0.5 rounded-md bg-red-600 text-white text-[9px] font-black shadow-xs flex items-center gap-0.5 border border-white leading-none"
+              >
+                <Droplet className="w-2.5 h-2.5 fill-white" />
+                <span>{consentedBloodGroup}</span>
+              </span>
+            )}
+          </div>
+
+          <h3 className="text-[13px] font-black text-slate-900 leading-tight truncate max-w-full">
+            {card.fullName}
+          </h3>
+          <span className="mt-0.5 px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-900 text-[9.5px] font-bold border border-blue-200 truncate max-w-full leading-tight">
+            {card.designation}
+          </span>
+
+          {/* Rounded Personal Details Information Card */}
+          <div className="w-full mt-1.5 bg-slate-50/90 rounded-xl px-2.5 py-1.5 border border-slate-200 text-left space-y-[2.5px] text-[8.5px] leading-[1.28]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 shrink-0">কার্ড নং:</span>
+              <span className="font-mono font-bold text-slate-900 truncate">{card.cardNumber}</span>
+            </div>
+
+            {displayUnifiedAddress && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">এলাকা / ঠিকানা:</span>
+                <span className="font-semibold text-slate-800 text-right truncate">
+                  {displayUnifiedAddress}
                 </span>
+              </div>
+            )}
+
+            {displayPhone && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">মোবাইল:</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {toBengaliNumber(displayPhone)}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 shrink-0">রক্তের গ্রুপ:</span>
+              {consentedBloodGroup ? (
+                <span className="font-bold text-red-700">{consentedBloodGroup}</span>
+              ) : (
+                <span className="text-slate-400">সম্মতি সংরক্ষিত</span>
               )}
             </div>
-            <div className="mt-1.5 text-center w-full">
-              <p className="text-[6px] uppercase tracking-wider font-bold text-slate-400 leading-none">
-                MEMBER ID
-              </p>
-              <p className="font-mono text-[7.8px] font-black text-emerald-900 leading-tight mt-[1px] truncate">
-                {card.memberIdCode}
-              </p>
+
+            {displayJoined && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">যোগদান তারিখ:</span>
+                <span className="font-semibold text-slate-800">{formatBengaliDate(displayJoined)}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 flex items-center gap-1 shrink-0">
+                <Calendar className="w-2.5 h-2.5 text-emerald-700" />
+                ইস্যু তারিখ ও সময়:
+              </span>
+              <span className="font-semibold text-slate-800 text-right truncate">
+                {formatBengaliDate(card.issueDate)}
+                {displayIssueTime ? (
+                  <span className="inline-flex items-center gap-0.5 ml-1 text-blue-800">
+                    <Clock className="w-2 h-2" />
+                    {toBengaliNumber(displayIssueTime)}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 shrink-0">মেয়াদোত্তীর্ণ:</span>
+              <span className="font-bold text-emerald-800">{formatBengaliDate(card.expiryDate)}</span>
             </div>
           </div>
 
-          {/* Center Column: Primary Identity & Contact Metadata */}
-          <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 text-left">
-            <div>
-              <h3 className="text-[11px] font-black text-slate-900 leading-[1.15] truncate">
-                {card.fullName}
-              </h3>
-              <p className="inline-block mt-[2px] px-1.5 py-[1px] rounded bg-blue-50 text-blue-900 text-[7.5px] font-bold border border-blue-200 leading-tight truncate max-w-full">
-                {card.designation}
-              </p>
-            </div>
-
-            <div className="bg-white/95 border border-slate-200/80 rounded-md px-2 py-1 space-y-[2.5px] text-[7.4px] leading-[1.3] shadow-2xs">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-slate-500 shrink-0">কার্ড নং:</span>
-                <span className="font-mono font-bold text-slate-900 truncate">{card.cardNumber}</span>
-              </div>
-
-              {displayPhone && (
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-slate-500 shrink-0">মোবাইল:</span>
-                  <span className="font-mono font-bold text-slate-900 truncate">
-                    {toBengaliNumber(displayPhone)}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-slate-500 shrink-0">রক্তের গ্রুপ:</span>
-                {consentedBloodGroup ? (
-                  <span className="font-bold text-red-700">{consentedBloodGroup}</span>
-                ) : (
-                  <span className="text-slate-400">সম্মতি সংরক্ষিত</span>
-                )}
-              </div>
-
-              {displayUnifiedAddress && (
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-slate-500 shrink-0">ঠিকানা:</span>
-                  <span className="font-semibold text-slate-800 text-right line-clamp-2">
-                    {displayUnifiedAddress}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right Rail: Clickable QR Code & Verification Tag */}
-          <div className="w-[60px] shrink-0 flex flex-col items-center justify-center gap-1.5">
-            <div
-              role={onEnlargeQr ? 'button' : undefined}
-              tabIndex={onEnlargeQr ? 0 : undefined}
-              onClick={onEnlargeQr}
-              onKeyDown={(e) => {
-                if (onEnlargeQr && (e.key === 'Enter' || e.key === ' ')) {
-                  e.preventDefault();
-                  onEnlargeQr();
-                }
-              }}
-              className={`w-[56px] h-[56px] bg-white rounded-md p-[3px] border-[1.25px] border-slate-800 flex items-center justify-center shadow-2xs ${
-                onEnlargeQr ? 'cursor-pointer hover:border-blue-600 transition' : ''
-              }`}
-              aria-label={onEnlargeQr ? 'যাচাইকরণ কিউআর কোড বড় করে দেখুন' : undefined}
-              title={onEnlargeQr ? 'কিউআর কোড বড় করে দেখুন' : undefined}
-            >
+          {/* QR Code & Digital Verification Section */}
+          <div
+            role={onEnlargeQr ? 'button' : undefined}
+            tabIndex={onEnlargeQr ? 0 : undefined}
+            onClick={onEnlargeQr}
+            onKeyDown={(e) => {
+              if (onEnlargeQr && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onEnlargeQr();
+              }
+            }}
+            className={`w-full mt-1.5 px-2 py-1.5 rounded-xl bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-300 flex items-center gap-2 text-left ${
+              onEnlargeQr ? 'cursor-pointer hover:border-blue-400 transition' : ''
+            }`}
+            aria-label={onEnlargeQr ? 'যাচাইকরণ কিউআর কোড বড় করে দেখুন' : undefined}
+          >
+            <div className="w-11 h-11 bg-white rounded-lg p-0.5 border border-slate-800 shrink-0 flex items-center justify-center">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
-                  alt="ভেরিফিকেশন কিউআর কোড"
+                  alt="সুরক্ষিত ভেরিফিকেশন কিউআর কোড"
                   className="w-full h-full object-contain"
                   style={{ imageRendering: 'pixelated' }}
                 />
@@ -330,33 +361,56 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
                 <QrCode className="w-5 h-5 text-emerald-700" />
               )}
             </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-[9px] font-black text-blue-950 flex items-center gap-1">
+                <QrCode className="w-3 h-3 text-emerald-700 shrink-0" />
+                <span>সুরক্ষিত কিউআর যাচাই</span>
+              </p>
+              <p className="text-[7.5px] text-slate-600 leading-tight">
+                স্ক্যান করে অফিসিয়াল পোর্টালে সদস্যের পরিচয়, পদবী, ছবি ও কার্ডের বর্তমান বৈধতা যাচাই করুন।
+              </p>
+            </div>
+          </div>
 
-            <div className="text-center leading-tight">
-              <p className="text-[6.5px] font-black text-blue-950 flex items-center justify-center gap-[2px]">
-                <QrCode className="w-[7.5px] h-[7.5px] text-emerald-700 shrink-0" />
-                <span>স্ক্যান যাচাই</span>
-              </p>
-              <p className="text-[5.7px] text-slate-500 mt-[1px]">
-                অফিসিয়াল পোর্টাল
-              </p>
+          {/* Authorized Signatures & Official Seal (Pinned neatly at bottom) */}
+          <div className="w-full mt-auto pt-1.5 border-t border-slate-200 flex items-end justify-between gap-1.5">
+            <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
+              <div>
+                <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
+                  {presidentName}
+                </p>
+                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                  <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+                    {presidentName}
+                  </p>
+                  <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                </div>
+              </div>
+              <div>
+                <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
+                  {secretaryName}
+                </p>
+                <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                  <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
+                    {secretaryName}
+                  </p>
+                  <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                </div>
+              </div>
+            </div>
+            <div className="shrink-0">
+              <SaudasOfficialSeal sizeClass="w-10 h-10" />
             </div>
           </div>
         </div>
 
-        {/* Front Footer (Matched 19px height with Back Footer) */}
+        {/* Green-Blue Gradient Footer (Matched height with Back) */}
         <div
-          className="h-[19px] shrink-0 text-white px-2.5 flex items-center justify-between text-[6.7px] border-t border-blue-400"
+          className="text-white px-3 h-[30px] shrink-0 flex flex-col items-center justify-center text-center text-[7.5px] leading-tight border-t border-blue-400"
           style={{ background: 'linear-gradient(90deg, #065f46 0%, #1e3a8a 100%)' }}
         >
-          <span className="text-emerald-100 font-semibold">
-            ইস্যু: <strong className="text-white">{formatBengaliDate(card.issueDate)}</strong>
-          </span>
-          <span className="text-blue-200 text-[6px] font-bold tracking-wider uppercase hidden sm:inline">
-            DIGITAL MEMBER ID
-          </span>
-          <span className="text-blue-100 font-semibold">
-            মেয়াদ: <strong className="text-white">{formatBengaliDate(card.expiryDate)}</strong>
-          </span>
+          <p className="font-bold text-white">সামাজিক উন্নয়ন দাতব্য সংস্থা – সাউদাস</p>
+          <p className="text-blue-100 text-[6.8px]">ব্যক্তিগত পরিচয়পত্র • অননুমোদিত প্রকাশ ও অপব্যবহার নিষিদ্ধ</p>
         </div>
       </div>
     );
@@ -380,122 +434,135 @@ export const IdCardBackFace = React.forwardRef<HTMLDivElement, CardFaceRenderPro
     <div
       ref={ref}
       data-testid="id-card-back"
-      style={CR80_CARD_STYLE}
-      className="printable-card-target bg-white shadow-lg border-[1.5px] border-blue-800 overflow-hidden relative text-slate-800 flex flex-col justify-between shrink-0 select-none"
+      style={PORTRAIT_CR80_CARD_STYLE}
+      className="printable-card-target bg-white rounded-2xl shadow-xl border-2 border-blue-800 overflow-hidden relative text-slate-800 flex flex-col justify-between shrink-0 select-none"
     >
-      {/* Back Header (Matched 36px height with Front Header) */}
+      {/* Dark Navy Top Lanyard Slot Border (Matched height with Front) */}
+      <div className="bg-slate-900 h-[18px] shrink-0 flex items-center justify-center">
+        <div className="w-12 h-1.5 rounded-full bg-slate-700 border border-slate-600" />
+      </div>
+
+      {/* Back Header: Emerald Green & Navy Gradient (Matched height with Front) */}
       <div
-        className="h-[36px] shrink-0 text-white px-2.5 border-b-[1.5px] border-emerald-400 flex items-center justify-between gap-2"
-        style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #047857 100%)' }}
+        className="text-white px-3 py-2 border-b-2 border-emerald-400 shrink-0"
+        style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #047857 52%, #065f46 100%)' }}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-2">
           <img
             src={resolvedLogo}
             alt="সাউদাস লোগো"
-            className="w-[24px] h-[24px] rounded-md bg-white p-[1.5px] border border-emerald-200/70 shrink-0 object-contain"
+            className="w-9 h-9 rounded-xl bg-white p-0.5 border border-emerald-200/60 shrink-0 object-contain"
           />
-          <div className="min-w-0 text-left">
-            <p className="text-[8.8px] font-black text-white leading-[1.15] truncate">
+          <div className="text-left min-w-0">
+            <p className="text-[11px] font-black text-white leading-tight truncate">
               সামাজিক উন্নয়ন দাতব্য সংস্থা – সাউদাস
             </p>
-            <p className="text-[5.7px] font-bold tracking-[0.06em] text-blue-100 uppercase leading-tight truncate">
+            <p className="text-[7px] font-bold tracking-wider text-blue-100 uppercase leading-tight mt-0.5 truncate">
               SOCIAL DEVELOPMENT AID ORGANIZATION – SAUDAS
+            </p>
+            <p className="text-[8.5px] text-emerald-200 font-semibold mt-0.5 leading-none">
+              সদস্যপদ তথ্য, বিধিমালা ও জরুরি যোগাযোগ
             </p>
           </div>
         </div>
-
-        <span className="shrink-0 px-1.5 py-[2px] rounded bg-white/15 border border-white/25 text-[6.3px] font-mono font-bold text-white">
-          {card.memberIdCode}
-        </span>
       </div>
 
-      {/* Back Body (Structured Organization, Verification, Emergency & Authorization) */}
-      <div className="flex-1 min-h-0 px-2.5 py-[4.5px] flex flex-col justify-between bg-gradient-to-br from-white via-blue-50/20 to-emerald-50/25">
-        {/* Top Two Info Panels */}
-        <div className="grid grid-cols-12 gap-1.5 text-left">
-          {/* Organization Info + Verification & Rules (7 cols) */}
-          <div className="col-span-7 space-y-1">
-            <div className="bg-blue-50/75 border border-blue-200/80 rounded-md px-1.5 py-1 text-[6.6px] leading-[1.28] text-slate-700">
-              <p className="font-bold text-blue-950">সংস্থা পরিচিতি ও যাচাই তথ্য:</p>
-              <p>
-                সাউদাস একটি অলাভজনক সামাজিক উন্নয়ন, স্বেচ্ছায় রক্তদান ও মানবকল্যাণমূলক সংগঠন। সামনের QR স্ক্যান করে সদস্যপদের বৈধতা যাচাই করুন।
-              </p>
-            </div>
+      {/* Member ID & Card Number Strip (Matched height with Front) */}
+      <div className="bg-gradient-to-r from-blue-50 via-white to-emerald-50 px-3 py-1 flex items-center justify-between text-[9.5px] font-bold border-b border-blue-200 shrink-0">
+        <span className="font-mono text-blue-950">{card.memberIdCode}</span>
+        <span className="font-mono text-emerald-800">{card.cardNumber}</span>
+      </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-md px-1.5 py-1 text-[6.4px] leading-[1.25] text-slate-700">
-              <p className="font-bold text-slate-900">গুরুত্বপূর্ণ নির্দেশনা:</p>
-              <p>
-                কার্ডটি হস্তান্তরযোগ্য নয়; স্থগিত/বাতিল হলে অকার্যকর গণ্য হবে। পাওয়া গেলে দপ্তরে জমা দিন।
-              </p>
-            </div>
-          </div>
-
-          {/* Emergency Contact (5 cols) */}
-          <div className="col-span-5 bg-amber-50/70 border border-amber-200/90 rounded-md px-1.5 py-1 text-[6.5px] leading-[1.3] flex flex-col justify-between">
-            <div className="space-y-[2.5px]">
-              <p className="font-bold text-red-800 flex items-center gap-0.5 text-[6.7px]">
-                <AlertTriangle className="w-[8px] h-[8px] shrink-0" />
-                <span>জরুরি যোগাযোগ ও দপ্তর</span>
-              </p>
-              <p className="text-slate-900 flex items-center gap-1 font-bold">
-                <Phone className="w-[7.5px] h-[7.5px] text-blue-800 shrink-0" />
-                <span className="font-mono truncate">{toBengaliNumber(hotlineNumber)}</span>
-              </p>
-              <p className="text-slate-700 flex items-center gap-1">
-                <Mail className="w-[7.5px] h-[7.5px] text-emerald-700 shrink-0" />
-                <span className="truncate">{email}</span>
-              </p>
-              <p className="text-slate-700 flex items-start gap-1">
-                <MapPin className="w-[7.5px] h-[7.5px] text-emerald-700 shrink-0 mt-[1px]" />
-                <span className="line-clamp-2">{officeAddress}</span>
-              </p>
-            </div>
-          </div>
+      {/* Back Content Body */}
+      <div className="px-3 py-2 space-y-1.5 text-left flex-1 min-h-0 flex flex-col">
+        {/* SAUDAS Organization Information */}
+        <div className="bg-blue-50/75 border border-blue-200 rounded-xl px-2.5 py-1.5 text-[8.2px] text-slate-700 leading-[1.3]">
+          <p className="font-bold text-blue-950 mb-0.5">সংস্থা পরিচিতি:</p>
+          <p>
+            সাউদাস একটি অলাভজনক সামাজিক উন্নয়ন ও মানবকল্যাণমূলক স্বেচ্ছাসেবী সংগঠন, যা স্বেচ্ছায় রক্তদান, দারিদ্র্য বিমোচন, শিক্ষা ও জরুরি চিকিৎসা সহায়তায় নিয়োজিত।
+          </p>
         </div>
 
-        {/* Bottom Authorized Signatures & Official SVG Seal */}
-        <div className="pt-1 border-t border-slate-200 flex items-end justify-between gap-2">
-          <div className="flex-1 grid grid-cols-2 gap-2.5 text-center">
+        {/* Emergency Contact & Central Office */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[8.2px] leading-[1.3]">
+          <p className="font-bold text-emerald-900">কেন্দ্রীয় কার্যালয় ও জরুরি যোগাযোগ:</p>
+          <p className="text-slate-700 flex items-start gap-1.5">
+            <MapPin className="w-3 h-3 text-emerald-700 shrink-0 mt-0.5" />
+            <span className="line-clamp-2">{officeAddress}</span>
+          </p>
+          <p className="text-slate-800 flex items-center gap-1.5 font-semibold">
+            <Phone className="w-3 h-3 text-blue-800 shrink-0" />
+            <span>জরুরি হটলাইন: {toBengaliNumber(hotlineNumber)}</span>
+          </p>
+          <p className="text-slate-700 flex items-center gap-1.5">
+            <Mail className="w-3 h-3 text-emerald-700 shrink-0" />
+            <span className="truncate">{email}</span>
+          </p>
+        </div>
+
+        {/* Membership Verification Instructions */}
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 text-[8.2px] leading-[1.3] space-y-0.5">
+          <p className="font-bold text-emerald-950">সদস্যপদ ও কার্ড যাচাই নির্দেশনা:</p>
+          <p className="text-emerald-900 font-medium">
+            ইস্যু: {formatBengaliDate(card.issueDate)} • মেয়াদোত্তীর্ণ: {formatBengaliDate(card.expiryDate)}
+          </p>
+          <p className="text-slate-600">
+            সামনের QR কোড স্ক্যান করে অফিসিয়াল পোর্টালে কার্ডের রিয়েল-টাইম বৈধতা (সক্রিয় / স্থগিত / মেয়াদোত্তীর্ণ / বাতিল) যাচাই করুন।
+          </p>
+        </div>
+
+        {/* Member Rights, Responsibilities & Important Rules */}
+        <div className="bg-amber-50/85 border border-amber-200 rounded-xl px-2.5 py-1.5 space-y-[2.5px] text-[7.9px] leading-[1.28] text-slate-700">
+          <p className="font-bold text-red-800 flex items-center gap-1 text-[8.2px]">
+            <AlertTriangle className="w-3 h-3 shrink-0" />
+            <span>সদস্যের দায়িত্ব ও গুরুত্বপূর্ণ শর্তাবলি:</span>
+          </p>
+          <ul className="list-disc pl-3.5 space-y-[1.5px]">
+            <li>এই পরিচয়পত্র কেবল নির্ধারিত সদস্যের জন্য প্রযোজ্য এবং হস্তান্তরযোগ্য নয়।</li>
+            <li>সদস্যপদ স্থগিত বা বাতিল হলে কার্ডটি তাৎক্ষণিকভাবে অকার্যকর গণ্য হবে।</li>
+            <li>কার্ড হারিয়ে গেলে অবিলম্বে কেন্দ্রীয় দপ্তর ({toBengaliNumber(hotlineNumber)})-এ জানান।</li>
+          </ul>
+        </div>
+
+        {/* Authorized Signatures & Official Seal (Matched bottom alignment with Front) */}
+        <div className="w-full mt-auto pt-1.5 border-t border-slate-200 flex items-end justify-between gap-1.5">
+          <div className="flex-1 grid grid-cols-2 gap-1.5 text-center">
             <div>
-              <p className="font-serif italic text-blue-900 font-bold text-[7.6px] leading-none truncate">
+              <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
                 {presidentName}
               </p>
-              <div className="border-t border-dashed border-slate-400 pt-[2px] mt-[2px]">
-                <p className="font-bold text-[6.6px] text-slate-900 leading-tight truncate">
+              <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
                   {presidentName}
                 </p>
-                <p className="text-[6px] text-emerald-800 font-bold leading-none">সভাপতি</p>
+                <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সভাপতি</p>
               </div>
             </div>
             <div>
-              <p className="font-serif italic text-blue-900 font-bold text-[7.6px] leading-none truncate">
+              <p className="font-serif italic text-blue-900 font-bold text-[8.5px] leading-none truncate">
                 {secretaryName}
               </p>
-              <div className="border-t border-dashed border-slate-400 pt-[2px] mt-[2px]">
-                <p className="font-bold text-[6.6px] text-slate-900 leading-tight truncate">
+              <div className="border-t border-dashed border-slate-400 pt-0.5 mt-0.5">
+                <p className="font-bold text-[7.5px] text-slate-900 leading-tight truncate">
                   {secretaryName}
                 </p>
-                <p className="text-[6px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
+                <p className="text-[6.8px] text-emerald-800 font-bold leading-none">সাধারণ সম্পাদক</p>
               </div>
             </div>
           </div>
-          <div className="shrink-0 -mb-[2px]">
-            <SaudasOfficialSeal sizeClass="w-8 h-8" />
+          <div className="shrink-0">
+            <SaudasOfficialSeal sizeClass="w-10 h-10" />
           </div>
         </div>
       </div>
 
-      {/* Back Footer (Matched 19px height with Front Footer) */}
+      {/* Back Green-Blue Gradient Footer (Matched height with Front) */}
       <div
-        className="h-[19px] shrink-0 text-white px-2.5 flex items-center justify-between text-[6.7px] border-t border-emerald-400"
+        className="text-white px-3 h-[30px] shrink-0 flex flex-col items-center justify-center text-center text-[7.5px] leading-tight border-t border-emerald-400"
         style={{ background: 'linear-gradient(90deg, #1e3a8a 0%, #065f46 100%)' }}
       >
-        <span className="font-mono font-bold tracking-wide text-white">
-          {card.cardNumber}
-        </span>
-        <span className="text-blue-100 text-[6.2px] font-semibold">
-          অনুমোদিত সদস্য পরিচয়পত্র • {formatBengaliDate(card.expiryDate)} পর্যন্ত বৈধ
-        </span>
+        <p className="font-mono font-bold text-[9px] tracking-wider text-white">{card.cardNumber}</p>
+        <p className="text-blue-100 text-[6.8px]">SAUDAS Official Verified Member Identity Card</p>
       </div>
     </div>
   )
@@ -526,7 +593,6 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
   const [assetsReady, setAssetsReady] = useState(false);
   const [showEnlargeQrModal, setShowEnlargeQrModal] = useState(false);
 
-  // Refs point strictly to the exact 85.60mm x 53.98mm CR80 Front and Back card DOM elements
   const frontExportRef = useRef<HTMLDivElement>(null);
   const backExportRef = useRef<HTMLDivElement>(null);
   const initialActionFiredRef = useRef(false);
@@ -691,8 +757,8 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
               : 'CR80 আইডি কার্ড PDF ডাউনলোড সম্পন্ন হয়েছে',
           message:
             modeToExport === 'a4'
-              ? 'সঠিক ৮৫.৬০ × ৫৩.৯৮ মিমি মাপে কাটিং গাইডসহ ১ পৃষ্ঠার A4 PDF সংরক্ষিত হয়েছে।'
-              : 'পৃষ্ঠা-১ (সামনের দিক) ও পৃষ্ঠা-২ (পেছনের দিক) হিসেবে স্ট্যান্ডার্ড CR80 PDF সংরক্ষিত হয়েছে।',
+              ? 'সঠিক ৫৩.৯৮ × ৮৫.৬০ মিমি Portrait মাপে কাটিং গাইডসহ ১ পৃষ্ঠার A4 PDF সংরক্ষিত হয়েছে।'
+              : 'পৃষ্ঠা-১ (সামনের দিক) ও পৃষ্ঠা-২ (পেছনের দিক) হিসেবে স্ট্যান্ডার্ড ৫৩.৯৮ × ৮৫.৬০ মিমি PDF সংরক্ষিত হয়েছে।',
         });
       } catch (err) {
         console.error('PDF generation failed:', err);
@@ -771,21 +837,20 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
     onEnlargeQr: () => setShowEnlargeQrModal(true),
   };
 
-  const renderCutGuideWrapper = (label: string, children: React.ReactNode) => {
+  const renderCardSlot = (label: string, children: React.ReactNode) => {
     if (paperMode !== 'a4') {
-      return children;
+      return <div className="id-card-print-slot">{children}</div>;
     }
     return (
-      <div className="relative p-2.5 border border-dashed border-slate-400 rounded-lg bg-white/80">
-        <p className="a4-only-guide text-[10px] font-bold text-slate-600 text-center mb-1.5">
-          {label} • ৮৫.৬০ মিমি × ৫৩.৯৮ মিমি (দাগ বরাবর কাটুন)
+      <div className="relative p-2.5 border border-dashed border-slate-400 rounded-xl bg-white/85">
+        <p className="a4-only-guide text-[10px] font-bold text-slate-700 text-center mb-1.5">
+          {label} • ৫৩.৯৮ × ৮৫.৬০ মিমি (দাগ বরাবর কাটুন)
         </p>
-        {/* Subtle Corner Crop Marks */}
         <span className="pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-slate-800" />
         <span className="pointer-events-none absolute top-0 right-0 w-2.5 h-2.5 border-t-2 border-r-2 border-slate-800" />
         <span className="pointer-events-none absolute bottom-0 left-0 w-2.5 h-2.5 border-b-2 border-l-2 border-slate-800" />
         <span className="pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-slate-800" />
-        {children}
+        <div className="id-card-print-slot">{children}</div>
       </div>
     );
   };
@@ -799,10 +864,10 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
             <Award className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="min-w-0">
               <h3 className="font-bold text-xs sm:text-sm truncate">
-                অফিসিয়াল ডিজিটাল সদস্য আইডি কার্ড (CR80 স্ট্যান্ডার্ড)
+                অফিসিয়াল ডিজিটাল সদস্য আইডি কার্ড (দুই পাশ • Portrait CR80)
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                ৮৫.৬০ × ৫৩.৯৮ মিমি (১.৫৮৬ অনুপাত) • কার্ড নং: {card.cardNumber}
+                ৫৩.৯৮ × ৮৫.৬০ মিমি (অনুপাত ০.৬৩০৬) • কার্ড নং: {card.cardNumber}
               </p>
             </div>
           </div>
@@ -887,8 +952,8 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
           </div>
         )}
 
-        {/* Two-Sided CR80 Card Stage */}
-        <div className="flex-1 overflow-y-auto overflow-x-auto overscroll-contain p-4 sm:p-6 bg-slate-100/90 printable-card-sheet">
+        {/* Two-Sided Portrait CR80 Card Stage */}
+        <div className="flex-1 overflow-y-auto overflow-x-auto overscroll-contain p-3 sm:p-6 bg-slate-100/90 printable-card-sheet">
           {paperMode === 'a4' && (
             <div className="a4-only-guide text-center mb-3">
               <p className="text-xs font-bold text-slate-800">
@@ -902,11 +967,7 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
 
           <div
             className={`printable-cards-grid grid gap-6 items-start justify-center justify-items-center min-h-min ${
-              paperMode === 'a4'
-                ? 'grid-cols-1'
-                : viewSide === 'both'
-                ? 'grid-cols-1 md:grid-cols-2'
-                : 'grid-cols-1'
+              viewSide === 'both' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
             }`}
           >
             {/* Front Side Container */}
@@ -916,9 +977,9 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
               }`}
             >
               <span className="no-print text-[11px] font-bold text-slate-600 mb-2">
-                সামনের দিক (Front Side) • ৮৫.৬০ × ৫৩.৯৮ মিমি
+                সামনের দিক (Front Side) • ৫৩.৯৮ × ৮৫.৬০ মিমি
               </span>
-              {renderCutGuideWrapper(
+              {renderCardSlot(
                 'সামনের দিক (Front Side)',
                 <IdCardFrontFace ref={frontExportRef} {...faceProps} />
               )}
@@ -931,9 +992,9 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
               }`}
             >
               <span className="no-print text-[11px] font-bold text-slate-600 mb-2">
-                পেছনের দিক (Back Side) • ৮৫.৬০ × ৫৩.৯৮ মিমি
+                পেছনের দিক (Back Side) • ৫৩.৯৮ × ৮৫.৬০ মিমি
               </span>
-              {renderCutGuideWrapper(
+              {renderCardSlot(
                 'পেছনের দিক (Back Side)',
                 <IdCardBackFace ref={backExportRef} {...faceProps} onEnlargeQr={undefined} />
               )}
@@ -946,11 +1007,11 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
           <div className="text-[11px] text-slate-600 space-y-0.5 leading-snug">
             <p className="font-semibold text-slate-800">
               {paperMode === 'cr80'
-                ? 'CR80 PDF: পৃষ্ঠা-১ (শুধু সামনের দিক) ও পৃষ্ঠা-২ (শুধু পেছনের দিক), ঠিক ৮৫.৬০×৫৩.৯৮ মিমি।'
-                : 'A4 শিট: ১ পৃষ্ঠায় সঠিক ৮৫.৬০×৫৩.৯৮ মিমি মাপে উভয় পাশ ও কাটিং গাইড থাকবে।'}
+                ? 'CR80 PDF: পৃষ্ঠা-১ (শুধু সামনের দিক) ও পৃষ্ঠা-২ (শুধু পেছনের দিক), ঠিক ৫৩.৯৮ × ৮৫.৬০ মিমি Portrait।'
+                : 'A4 শিট: ১ পৃষ্ঠায় সঠিক ৫৩.৯৮ × ৮৫.৬০ মিমি মাপে উভয় পাশ ও কাটিং গাইড থাকবে।'}
             </p>
             <p className="text-slate-500">
-              প্রিন্ট গাইড: Scale 100% (Actual Size) ব্যবহার করুন · উভয় পাশ প্রিন্টে Duplex &ldquo;Flip on Short Edge&rdquo; নির্বাচন করুন।
+              প্রিন্ট গাইড: Scale 100% (Actual Size) ব্যবহার করুন · উভয় পাশ প্রিন্টে Duplex &ldquo;Flip on Long Edge&rdquo; নির্বাচন করুন।
             </p>
           </div>
 

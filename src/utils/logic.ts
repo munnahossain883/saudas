@@ -3755,19 +3755,22 @@ export function getUploadOrWriteErrorMessage(
 }
 
 // ---------------------------------------------------------------------------
-// CR80 Standard PVC ID Card Dimensions, Print @page & A4 Cutting Sheet Logic
+// CR80 Standard PVC ID Card Dimensions (Portrait 53.98 x 85.60 mm), Print @page & A4 Sheet Logic
 // ---------------------------------------------------------------------------
 
 export type IdCardPrintPaperMode = 'cr80' | 'a4';
 
 export const CR80_CARD_SPEC = {
-  widthMm: 85.6,
-  heightMm: 53.98,
-  aspectRatio: Number((85.6 / 53.98).toFixed(4)), // 1.5858 (~1.586)
+  widthMm: 53.98,
+  heightMm: 85.6,
+  aspectRatio: Number((53.98 / 85.6).toFixed(4)), // 0.6306
   cornerRadiusMm: 3.18,
-  orientation: 'landscape' as const,
+  orientation: 'portrait' as const,
   a4WidthMm: 210,
   a4HeightMm: 297,
+  screenPreviewWidthPx: 336,
+  screenPreviewHeightPx: Number((336 / (53.98 / 85.6)).toFixed(2)), // 532.82 px (exact 0.6306 ratio)
+  printCssScale: 0.6071, // Maps 336px -> 53.98mm (204.02px at 96dpi) for browser print
 };
 
 export function mmToPdfPoints(mm: number): number {
@@ -3786,24 +3789,27 @@ export function buildIdCardPrintPageCss(paperMode: IdCardPrintPaperMode): string
 }
 
 export interface A4CardPlacement {
-  xMm: number;
+  frontXMm: number;
+  backXMm: number;
+  yMm: number;
   widthMm: number;
   heightMm: number;
-  frontYMm: number;
-  backYMm: number;
   cropMarkLenMm: number;
 }
 
 export function computeA4SheetCardPlacements(): A4CardPlacement {
   const widthMm = CR80_CARD_SPEC.widthMm;
   const heightMm = CR80_CARD_SPEC.heightMm;
-  const xMm = Number(((CR80_CARD_SPEC.a4WidthMm - widthMm) / 2).toFixed(2)); // 62.20 mm centered
+  const gapMm = 18;
+  const totalWidthMm = widthMm * 2 + gapMm; // 125.96 mm
+  const frontXMm = Number(((CR80_CARD_SPEC.a4WidthMm - totalWidthMm) / 2).toFixed(2)); // 42.02 mm
+  const backXMm = Number((frontXMm + widthMm + gapMm).toFixed(2)); // 114.00 mm
   return {
-    xMm,
+    frontXMm,
+    backXMm,
+    yMm: 52,
     widthMm,
     heightMm,
-    frontYMm: 42,
-    backYMm: 120,
     cropMarkLenMm: 4,
   };
 }
@@ -3819,8 +3825,8 @@ export function areCardFaceDimensionsValid(
   frontRatio: number;
   backRatio: number;
 } {
-  const frontRatio = front.height > 0 ? Number((front.width / front.height).toFixed(3)) : 0;
-  const backRatio = back.height > 0 ? Number((back.width / back.height).toFixed(3)) : 0;
+  const frontRatio = front.height > 0 ? Number((front.width / front.height).toFixed(4)) : 0;
+  const backRatio = back.height > 0 ? Number((back.width / back.height).toFixed(4)) : 0;
   const equalDimensions =
     front.width > 0 &&
     front.height > 0 &&

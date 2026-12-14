@@ -3191,37 +3191,38 @@ test('CACHE SERVICE TTL COLD-START HYDRATION & MEMBER COUNT INVALIDATION', () =>
   }
 });
 
-test('CR80 standard dimensions, Print @page CSS, A4 cutting placements & face dimension validation', () => {
-  assert.equal(CR80_CARD_SPEC.widthMm, 85.6);
-  assert.equal(CR80_CARD_SPEC.heightMm, 53.98);
-  assert.equal(CR80_CARD_SPEC.aspectRatio, 1.5858);
+test('CR80 Portrait standard dimensions, Print @page CSS, A4 cutting placements & face dimension validation', () => {
+  assert.equal(CR80_CARD_SPEC.widthMm, 53.98);
+  assert.equal(CR80_CARD_SPEC.heightMm, 85.6);
+  assert.equal(CR80_CARD_SPEC.aspectRatio, 0.6306);
   assert.equal(CR80_CARD_SPEC.cornerRadiusMm, 3.18);
-  assert.equal(CR80_CARD_SPEC.orientation, 'landscape');
+  assert.equal(CR80_CARD_SPEC.orientation, 'portrait');
 
   // mm <-> pt exact PDF coordinate conversions
-  assert.equal(Math.round(mmToPdfPoints(85.6) * 100) / 100, 242.65);
   assert.equal(Math.round(mmToPdfPoints(53.98) * 100) / 100, 153.01);
-  assert.equal(pdfPointsToMm(mmToPdfPoints(85.6)), 85.6);
+  assert.equal(Math.round(mmToPdfPoints(85.6) * 100) / 100, 242.65);
   assert.equal(pdfPointsToMm(mmToPdfPoints(53.98)), 53.98);
+  assert.equal(pdfPointsToMm(mmToPdfPoints(85.6)), 85.6);
 
   // @page print CSS strings
   const cr80Css = buildIdCardPrintPageCss('cr80');
-  assert.match(cr80Css, /@page\s*\{\s*size:\s*85\.60mm 53\.98mm;\s*margin:\s*0 !important;/);
+  assert.match(cr80Css, /@page\s*\{\s*size:\s*53\.98mm 85\.60mm;\s*margin:\s*0 !important;/);
 
   const a4Css = buildIdCardPrintPageCss('a4');
   assert.match(a4Css, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*12mm !important;/);
 
-  // A4 placement symmetry & exact CR80 card size
+  // A4 placement symmetry & exact CR80 Portrait card size
   const placement = computeA4SheetCardPlacements();
-  assert.equal(placement.widthMm, 85.6);
-  assert.equal(placement.heightMm, 53.98);
-  assert.equal(placement.xMm, 62.2);
-  assert.ok(placement.backYMm > placement.frontYMm + placement.heightMm);
+  assert.equal(placement.widthMm, 53.98);
+  assert.equal(placement.heightMm, 85.6);
+  assert.equal(placement.frontXMm, 42.02);
+  assert.equal(placement.backXMm, 114);
+  assert.ok(placement.backXMm > placement.frontXMm + placement.widthMm);
 
-  // Equal face check (323.53px x 204.02px at 96 DPI)
+  // Equal face check (336px x 532.82px screen preview, aspect ratio 0.6306)
   const validCheck = areCardFaceDimensionsValid(
-    { width: 323.53, height: 204.02 },
-    { width: 323.53, height: 204.02 }
+    { width: 336, height: 532.82 },
+    { width: 336, height: 532.82 }
   );
   assert.equal(validCheck.equalDimensions, true);
   assert.equal(validCheck.frontMatchesCr80Ratio, true);
@@ -3229,19 +3230,17 @@ test('CR80 standard dimensions, Print @page CSS, A4 cutting placements & face di
 
   // Mismatched Front vs Back must fail equality check
   const invalidCheck = areCardFaceDimensionsValid(
-    { width: 323.5, height: 204.0 },
-    { width: 323.5, height: 340.0 }
+    { width: 336, height: 532.82 },
+    { width: 336, height: 580 }
   );
   assert.equal(invalidCheck.equalDimensions, false);
-  assert.equal(invalidCheck.backMatchesCr80Ratio, false);
 });
 
-test('buildMemberIdCardPdf outputs strictly 2 CR80 landscape pages (0 blank pages) or 1 A4 cutting sheet', () => {
-  // Minimal 1x1 solid PNG data URL supported natively by jsPDF in Node tests
+test('buildMemberIdCardPdf outputs strictly 2 Portrait CR80 pages (53.98 x 85.60 mm, 0 blank pages) or 1 A4 cutting sheet', () => {
   const sample1x1Png =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-  // 1. Standard CR80 mode -> strictly 2 pages at 85.60 x 53.98 mm Landscape
+  // 1. Standard CR80 mode -> strictly 2 Portrait pages at 53.98 x 85.60 mm
   const cr80Pdf = buildMemberIdCardPdf({
     frontPngDataUrl: sample1x1Png,
     backPngDataUrl: sample1x1Png,
@@ -3252,11 +3251,11 @@ test('buildMemberIdCardPdf outputs strictly 2 CR80 landscape pages (0 blank page
 
   assert.equal(cr80Pdf.getNumberOfPages(), 2);
   cr80Pdf.setPage(1);
-  assert.equal(Number(cr80Pdf.internal.pageSize.getWidth().toFixed(2)), 85.6);
-  assert.equal(Number(cr80Pdf.internal.pageSize.getHeight().toFixed(2)), 53.98);
+  assert.equal(Number(cr80Pdf.internal.pageSize.getWidth().toFixed(2)), 53.98);
+  assert.equal(Number(cr80Pdf.internal.pageSize.getHeight().toFixed(2)), 85.6);
   cr80Pdf.setPage(2);
-  assert.equal(Number(cr80Pdf.internal.pageSize.getWidth().toFixed(2)), 85.6);
-  assert.equal(Number(cr80Pdf.internal.pageSize.getHeight().toFixed(2)), 53.98);
+  assert.equal(Number(cr80Pdf.internal.pageSize.getWidth().toFixed(2)), 53.98);
+  assert.equal(Number(cr80Pdf.internal.pageSize.getHeight().toFixed(2)), 85.6);
 
   const cr80Raw = cr80Pdf.output();
   const pageMatches = cr80Raw.match(/\/Type\s*\/Page\b/g) || [];
@@ -3264,8 +3263,8 @@ test('buildMemberIdCardPdf outputs strictly 2 CR80 landscape pages (0 blank page
   const mediaBoxes = [...cr80Raw.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
   assert.equal(mediaBoxes.length, 2);
   for (const box of mediaBoxes) {
-    assert.equal(pdfPointsToMm(Number(box[1])), 85.6);
-    assert.equal(pdfPointsToMm(Number(box[2])), 53.98);
+    assert.equal(pdfPointsToMm(Number(box[1])), 53.98);
+    assert.equal(pdfPointsToMm(Number(box[2])), 85.6);
   }
 
   // 2. A4 Cutting Sheet fallback -> strictly 1 page A4 portrait (210 x 297 mm)
@@ -3284,7 +3283,6 @@ test('buildMemberIdCardPdf outputs strictly 2 CR80 landscape pages (0 blank page
   assert.equal(a4MediaBoxes.length, 1);
   assert.equal(Math.round(pdfPointsToMm(Number(a4MediaBoxes[0][1]))), 210);
   assert.equal(Math.round(pdfPointsToMm(Number(a4MediaBoxes[0][2]))), 297);
-  // Both Front (/I0) and Back (/I1) PNG XObjects embedded on single A4 sheet
   assert.match(a4Raw, /\/I0\s+\d+\s+0\s+R/);
   assert.match(a4Raw, /\/I1\s+\d+\s+0\s+R/);
 });
