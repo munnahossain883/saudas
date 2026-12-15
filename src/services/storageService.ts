@@ -1,6 +1,10 @@
 import { getDownloadURL, ref, uploadBytesResumable, UploadTask } from 'firebase/storage';
 import { auth, storage } from '../lib/firebase';
-import { applyPhotoCacheBuster, optimizeImageToBlob } from '../utils/imageUtils';
+import {
+  applyPhotoCacheBuster,
+  optimizeImageToBlob,
+  optimizePortraitThumbnailToBlob,
+} from '../utils/imageUtils';
 import {
   BackendErrorCategory,
   classifyErrorCategory,
@@ -114,8 +118,9 @@ export function createResumableImageUpload(options: {
   quality?: number;
   targetMaxBytes?: number;
   onProgress?: (progress: ImageUploadProgress) => void;
+  onThumbnailUrl?: (thumbUrl: string) => void;
 }): UploadController<string> {
-  const { file, folder, maxDimension, quality, targetMaxBytes, onProgress } = options;
+  const { file, folder, maxDimension, quality, targetMaxBytes, onProgress, onThumbnailUrl } = options;
   const preset = IMAGE_UPLOAD_PRESETS[folder] || IMAGE_UPLOAD_PRESETS.gallery;
 
   let cancelled = false;
@@ -195,6 +200,30 @@ export function createResumableImageUpload(options: {
           bytesTransferred: 0,
           totalBytes: optimized.sizeBytes,
         });
+
+        const uploadThumbnailPromise =
+          folder === 'profiles'
+            ? (async () => {
+                try {
+                  const thumb = await optimizePortraitThumbnailToBlob(file, 192, 0.82, 35 * 1024);
+                  if (cancelled) return;
+                  const thumbPath = `${folder}/${uidPrefix}${uploadVersion}_thumb_${baseName}.${thumb.extension}`;
+                  const thumbRef = ref(storage, thumbPath);
+                  const thumbSnap = await uploadBytesResumable(thumbRef, thumb.blob, {
+                    contentType: thumb.contentType,
+                    cacheControl: 'public, max-age=86400',
+                  });
+                  if (cancelled) return;
+                  const rawThumbUrl = await getDownloadURL(thumbSnap.ref);
+                  const thumbUrl = applyPhotoCacheBuster(rawThumbUrl, uploadVersion);
+                  if (isPersistentRemoteMediaUrl(thumbUrl)) {
+                    onThumbnailUrl?.(thumbUrl);
+                  }
+                } catch {
+                  // Thumbnail generation/upload is best-effort and must never fail primary upload
+                }
+              })()
+            : Promise.resolve();
 
         const downloadUrl = await new Promise<string>((innerResolve, innerReject) => {
           const uploadTask = uploadBytesResumable(storageRef, optimized.blob, {
@@ -280,6 +309,8 @@ export function createResumableImageUpload(options: {
             }
           );
         });
+
+        await uploadThumbnailPromise;
 
         onProgress?.({
           percent: 100,

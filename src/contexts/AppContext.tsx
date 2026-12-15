@@ -243,6 +243,7 @@ function mapMemberPublicDoc(d: { id: string; data: () => Record<string, unknown>
     committeeType: (data.committeeType as Member['committeeType']) || 'general',
     bloodGroup: (data.bloodGroup as Member['bloodGroup']) || 'O+',
     photo: String(data.photo || '') || getDefaultAvatarDataUrl(String(data.name || 'স')),
+    photoThumbUrl: typeof data.photoThumbUrl === 'string' && data.photoThumbUrl.trim() ? data.photoThumbUrl.trim() : undefined,
     photoUpdatedAt: String(data.photoUpdatedAt || ''),
     area: String(data.area || ''),
     presentAddress: String(data.presentAddress || ''),
@@ -334,6 +335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [firestoreSettings, setFirestoreSettings] = useState<SiteContactSettings | null>(
     () => initialCachedSettings
   );
+  const settingsRevalidatedOnMountRef = useRef(false);
 
   // Server aggregate counts (via getCountFromServer, hydrated from TTL cache when available)
   const [countsSummary, setCountsSummary] = useState<DashboardCountsSummary>(() => ({
@@ -436,9 +438,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Listen to targeted mutation invalidations (never blindly clear unrelated modules)
+  // Listen to targeted mutation invalidations & cross-tab BroadcastChannel sync
   useEffect(() => {
-    return subscribeModuleInvalidations((modules) => {
+    const bumpEpochs = (modules: ModuleDataKey[]) => {
       setModuleEpochs((prev) => {
         const next = { ...prev };
         for (const m of modules) {
@@ -446,7 +448,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return next;
       });
-    });
+    };
+    const unsubMutations = subscribeModuleInvalidations(bumpEpochs);
+    const unsubBroadcast = cacheService.subscribeCacheInvalidation(bumpEpochs);
+    return () => {
+      unsubMutations();
+      unsubBroadcast();
+    };
   }, []);
 
   const retryModuleData = useCallback(
@@ -1011,7 +1019,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const galleryEpoch = moduleEpochs.gallery || 0;
   const bannersEpoch = moduleEpochs.homepage_banners || 0;
 
-  // 3A. Organization Settings (Starts IMMEDIATELY — ZERO waiting on Auth/Role waterfall!)
+  // 3A. Organization Settings (Instant cached hydration + silent once-per-session background revalidation)
   useEffect(() => {
     if (!needSettings) return;
     let active = true;
@@ -1020,11 +1028,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (cached && settingsEpoch === 0 && retryEpoch === 0) {
       setFirestoreSettings(cached);
       setModLoading('settings', false);
-      return;
+      if (settingsRevalidatedOnMountRef.current) {
+        return;
+      }
+      settingsRevalidatedOnMountRef.current = true;
+    } else {
+      setModLoading('settings', firestoreSettings === null);
+      settingsRevalidatedOnMountRef.current = true;
     }
 
-    setModLoading('settings', firestoreSettings === null);
-    fetchServerFirstDoc(doc(db, 'organization_settings', 'main'), `settings:main:${settingsEpoch}:${retryEpoch}`)
+    fetchServerFirstDoc(
+      doc(db, 'organization_settings', 'main'),
+      `settings:main:${settingsEpoch}:${retryEpoch}`
+    )
       .then((snap) => {
         if (!active) return;
         const resolved: SiteContactSettings = snap.exists()
@@ -1037,6 +1053,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((error) => {
         if (!active) return;
+        if (cached) {
+          // Cached settings already displayed smoothly — avoid showing destructive banner on background sync error
+          setModLoading('settings', false);
+          return;
+        }
         const cat = classifyErrorCategory(error);
         if (
           (isOfflineOrUnreachable || cat === 'offline') &&
@@ -2597,6 +2618,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         whatsappConsent: resolvedWhatsappConsent,
         whatsappEnabled: resolvedWhatsappEnabled,
         photo: resolvedPhoto,
+        photoThumbUrl: ownPrivateDoc?.photoThumbUrl || publicMatch.photoThumbUrl || undefined,
         photoUpdatedAt: ownPrivateDoc?.photoUpdatedAt || publicMatch.photoUpdatedAt || '',
         bloodGroupConsent: resolvedConsent,
         presentAddress:
@@ -2661,6 +2683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ownUserAccount?.photoURL ||
         firebaseUser.photoURL ||
         getDefaultAvatarDataUrl(fallbackName),
+      photoThumbUrl: ownPrivateDoc?.photoThumbUrl || undefined,
       photoUpdatedAt: ownPrivateDoc?.photoUpdatedAt || '',
       area: ownPrivateDoc?.area || 'যশোর',
       address: ownPrivateDoc?.address || 'মণিরামপুর, যশোর',

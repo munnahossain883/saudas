@@ -266,6 +266,139 @@ export async function optimizeImageToBlob(
   }
 }
 
+export function computeCenterSquareCropRect(
+  width: number,
+  height: number
+): { sx: number; sy: number; size: number } {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  const size = Math.min(safeW, safeH);
+  const sx = Math.max(0, Math.round((safeW - size) / 2));
+  // Slight 20% top-bias for portrait photos so faces/heads stay centered inside square frames
+  const sy = safeH > size ? Math.max(0, Math.round((safeH - size) * 0.2)) : 0;
+  return { sx, sy, size };
+}
+
+/**
+ * Generates a lightweight center-cropped square portrait thumbnail Blob (<= 35KB)
+ * for instant rendering inside member directories and Digital ID Cards.
+ */
+export async function optimizePortraitThumbnailToBlob(
+  file: File,
+  targetSize = 192,
+  quality = 0.82,
+  targetMaxBytes = 35 * 1024
+): Promise<OptimizedImageBlobResult> {
+  const { img, cleanup } = await loadImageFromFileFast(file);
+  try {
+    const natW = img.naturalWidth || img.width || targetSize;
+    const natH = img.naturalHeight || img.height || targetSize;
+    const { sx, sy, size } = computeCenterSquareCropRect(natW, natH);
+
+    let dim = Math.max(96, Math.min(256, targetSize));
+    let currentQuality = Math.min(0.92, Math.max(0.45, quality));
+    let bestResult: OptimizedImageBlobResult | null = null;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = dim;
+      canvas.height = dim;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Canvas 2D context not available');
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dim, dim);
+      ctx.drawImage(img, sx, sy, size, size, 0, 0, dim, dim);
+
+      let blob = await canvasToBlobAsync(canvas, 'image/webp', currentQuality);
+      let contentType: 'image/webp' | 'image/jpeg' = 'image/webp';
+      let extension: 'webp' | 'jpg' = 'webp';
+
+      if (!blob || blob.type !== 'image/webp') {
+        blob = await canvasToBlobAsync(canvas, 'image/jpeg', currentQuality);
+        contentType = 'image/jpeg';
+        extension = 'jpg';
+      }
+
+      if (!blob) {
+        throw new Error('থাম্বনেইল অপটিমাইজ করা যায়নি।');
+      }
+
+      bestResult = {
+        blob,
+        contentType,
+        extension,
+        width: dim,
+        height: dim,
+        sizeBytes: blob.size,
+      };
+
+      if (blob.size <= targetMaxBytes || currentQuality <= 0.5) {
+        return bestResult;
+      }
+
+      currentQuality = Math.max(0.5, Number((currentQuality - 0.14).toFixed(2)));
+      dim = Math.max(128, Math.round(dim * 0.8));
+    }
+
+    if (bestResult) {
+      return bestResult;
+    }
+    throw new Error('থাম্বনেইল অপটিমাইজ করা যায়নি।');
+  } finally {
+    cleanup();
+  }
+}
+
+const MAX_IN_MEMORY_IMAGE_ENTRIES = 200;
+const loadedImageUrlSet = new Set<string>();
+const dataUrlMemoryCache = new Map<string, string>();
+const inFlightDataUrlRequests = new Map<string, Promise<string>>();
+
+export function hasImageUrlLoaded(url?: string | null): boolean {
+  const key = (url || '').trim();
+  if (!key) return false;
+  if (key.startsWith('data:image/')) return true;
+  return loadedImageUrlSet.has(key);
+}
+
+export function markImageUrlLoaded(url?: string | null): void {
+  const key = (url || '').trim();
+  if (!key || key.startsWith('data:image/')) return;
+  if (loadedImageUrlSet.size >= MAX_IN_MEMORY_IMAGE_ENTRIES) {
+    const oldest = loadedImageUrlSet.values().next().value;
+    if (oldest) loadedImageUrlSet.delete(oldest);
+  }
+  loadedImageUrlSet.add(key);
+}
+
+export function getCachedDataUrlSync(url?: string | null): string | null {
+  const key = (url || '').trim();
+  if (!key) return null;
+  if (key.startsWith('data:image/')) return key;
+  return dataUrlMemoryCache.get(key) || null;
+}
+
+export function setCachedDataUrlSync(url?: string | null, dataUrl?: string | null): void {
+  const key = (url || '').trim();
+  const val = (dataUrl || '').trim();
+  if (!key || !val || !val.startsWith('data:image/')) return;
+  if (dataUrlMemoryCache.size >= MAX_IN_MEMORY_IMAGE_ENTRIES) {
+    const oldest = dataUrlMemoryCache.keys().next().value;
+    if (oldest) dataUrlMemoryCache.delete(oldest);
+  }
+  dataUrlMemoryCache.set(key, val);
+  markImageUrlLoaded(key);
+}
+
+export function clearImageAssetCache(): void {
+  loadedImageUrlSet.clear();
+  dataUrlMemoryCache.clear();
+  inFlightDataUrlRequests.clear();
+}
+
 /**
  * Generates an embedded, zero-network SVG avatar Data URL with member initials
  * and professional gradient styling to guarantee 100% visible avatars on all devices,
@@ -299,7 +432,7 @@ export function isTemporaryLocalUrl(url?: string | null): boolean {
 }
 
 /**
- * Safely appends cache-busting parameter to http/https URLs while keeping Data URLs untouched.
+ * Safely appends a stable version parameter to http/https URLs while keeping Data URLs untouched.
  */
 export function applyPhotoCacheBuster(photoUrl?: string | null, version?: string | null): string {
   const trimmed = (photoUrl || '').trim();
@@ -317,39 +450,24 @@ export function applyPhotoCacheBuster(photoUrl?: string | null, version?: string
   }
 }
 
-/**
- * Preloads a remote, local, or SVG asset as a clean inline Data URL for PDF & Print safety.
- */
-export async function preloadImageAsDataUrl(src?: string | null, fallbackName = 'স'): Promise<string> {
-  const trimmed = (src || '').trim();
-  if (!trimmed || isTemporaryLocalUrl(trimmed)) {
-    return getDefaultAvatarDataUrl(fallbackName);
-  }
-  if (trimmed.startsWith('data:image/')) {
-    return trimmed;
-  }
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Invalid Data URL'));
+    reader.onerror = () => reject(new Error('FileReader error'));
+    reader.readAsDataURL(blob);
+  });
+}
 
-  try {
-    const fetchUrl = trimmed.startsWith('/') ? trimmed : applyPhotoCacheBuster(trimmed, String(Date.now()));
-    const response = await fetch(fetchUrl, { mode: 'cors', cache: 'no-store' });
-    if (response.ok) {
-      const blob = await response.blob();
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () =>
-          typeof reader.result === 'string'
-            ? resolve(reader.result)
-            : reject(new Error('Invalid Data URL'));
-        reader.onerror = () => reject(new Error('FileReader error'));
-        reader.readAsDataURL(blob);
-      });
-      return base64;
-    }
-  } catch {
-    // Fallback to canvas image loading below
-  }
-
+function loadViaCanvasDataUrl(targetUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
+    if (typeof Image === 'undefined' || typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -359,16 +477,119 @@ export async function preloadImageAsDataUrl(src?: string | null, fallbackName = 
         canvas.height = img.naturalHeight || 200;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(getDefaultAvatarDataUrl(fallbackName));
+          resolve(null);
           return;
         }
         ctx.drawImage(img, 0, 0);
         resolve(canvas.toDataURL('image/png'));
       } catch {
-        resolve(getDefaultAvatarDataUrl(fallbackName));
+        resolve(null);
       }
     };
-    img.onerror = () => resolve(getDefaultAvatarDataUrl(fallbackName));
-    img.src = trimmed;
+    img.onerror = () => resolve(null);
+    img.src = targetUrl;
   });
+}
+
+function verifyDirectImageLoads(targetUrl: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof Image === 'undefined') {
+      resolve(false);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = targetUrl;
+  });
+}
+
+export interface PreloadImageOptions {
+  version?: string | null;
+  fallbackSrc?: string;
+  preferOriginalOnCorsFailure?: boolean;
+}
+
+/**
+ * Preloads a remote, local, or SVG asset using stable versioned caching (never Date.now() / no-store).
+ * Guarantees logos never turn into generic initial avatars when CORS canvas extraction isn't allowed.
+ */
+export async function preloadImageAsDataUrl(
+  src?: string | null,
+  fallbackName = 'স',
+  options?: PreloadImageOptions
+): Promise<string> {
+  const trimmed = (src || '').trim();
+  const resolveFallback = (): string => {
+    if (options?.fallbackSrc) {
+      return options.fallbackSrc;
+    }
+    return getDefaultAvatarDataUrl(fallbackName);
+  };
+
+  if (!trimmed || isTemporaryLocalUrl(trimmed)) {
+    return resolveFallback();
+  }
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
+
+  const targetUrl = trimmed.startsWith('/')
+    ? trimmed
+    : applyPhotoCacheBuster(trimmed, options?.version);
+
+  if (!targetUrl) {
+    return resolveFallback();
+  }
+
+  const cached = getCachedDataUrlSync(targetUrl);
+  if (cached) {
+    return cached;
+  }
+
+  const existingPromise = inFlightDataUrlRequests.get(targetUrl);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const work = (async (): Promise<string> => {
+    try {
+      if (typeof fetch === 'function') {
+        const response = await fetch(targetUrl, { mode: 'cors', cache: 'default' });
+        if (response.ok) {
+          const blob = await response.blob();
+          if (blob.type.startsWith('image/') || blob.size > 0) {
+            const dataUrl = await readBlobAsDataUrl(blob);
+            if (dataUrl.startsWith('data:image/')) {
+              setCachedDataUrlSync(targetUrl, dataUrl);
+              return dataUrl;
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall back cleanly below
+    }
+
+    const canvasDataUrl = await loadViaCanvasDataUrl(targetUrl);
+    if (canvasDataUrl && canvasDataUrl.startsWith('data:image/')) {
+      setCachedDataUrlSync(targetUrl, canvasDataUrl);
+      return canvasDataUrl;
+    }
+
+    if (options?.preferOriginalOnCorsFailure) {
+      const loadsDirectly = await verifyDirectImageLoads(targetUrl);
+      if (loadsDirectly) {
+        markImageUrlLoaded(targetUrl);
+        return targetUrl;
+      }
+    }
+
+    return resolveFallback();
+  })().finally(() => {
+    inFlightDataUrlRequests.delete(targetUrl);
+  });
+
+  inFlightDataUrlRequests.set(targetUrl, work);
+  return work;
 }

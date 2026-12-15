@@ -145,16 +145,15 @@ export async function recordAuditLog(
 export async function seedOfficialDatabase(): Promise<{ seededCount: number }> {
   let seededCount = 0;
   try {
-    // 1. Organization settings
-    await setDoc(
-      doc(db, 'organization_settings', 'main'),
-      {
+    // 1. Organization settings (seed only when missing so custom logo/branding is never overwritten)
+    const existingSettingsSnap = await withRetry(() => getDoc(doc(db, 'organization_settings', 'main')));
+    if (!existingSettingsSnap.exists()) {
+      await setDoc(doc(db, 'organization_settings', 'main'), {
         ...defaultOrganizationSettings,
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    seededCount += 1;
+      });
+      seededCount += 1;
+    }
 
     // 2. Designations
     const existingDesig = await withRetry(() => getDocs(collection(db, 'designations')));
@@ -380,6 +379,9 @@ export async function createOrUpdateMemberPublic(member: Member, isNew: boolean)
       bloodGroup: member.bloodGroup,
       profession: clamp(member.profession || 'সমাজসেবক', 150),
       photo: assertCleanMediaUrl(member.photo, 'সদস্যের ছবি'),
+      ...(member.photoThumbUrl !== undefined
+        ? { photoThumbUrl: assertCleanMediaUrl(member.photoThumbUrl, 'সদস্যের থাম্বনেইল') }
+        : {}),
       photoUpdatedAt: clamp(member.photoUpdatedAt || String(Date.now()), 60),
       publicContactConsent: contactState.consent,
       phoneVisibilityConsent: contactState.consent,
@@ -433,6 +435,7 @@ export async function updateOwnMemberPublicProfile(
     name?: string;
     bloodGroup?: Member['bloodGroup'];
     photo?: string;
+    photoThumbUrl?: string;
     photoUpdatedAt?: string;
     area?: string;
     profession?: string;
@@ -456,6 +459,9 @@ export async function updateOwnMemberPublicProfile(
     if (updates.bloodGroup !== undefined) payload.bloodGroup = updates.bloodGroup;
     if (updates.photo !== undefined) {
       payload.photo = assertCleanMediaUrl(updates.photo, 'প্রোফাইল ছবি');
+      if (updates.photoThumbUrl !== undefined) {
+        payload.photoThumbUrl = assertCleanMediaUrl(updates.photoThumbUrl, 'প্রোফাইল থাম্বনেইল');
+      }
       payload.photoUpdatedAt = clamp(updates.photoUpdatedAt || String(Date.now()), 60);
     }
     if (updates.area !== undefined) payload.area = clamp(updates.area, 200);
@@ -517,6 +523,7 @@ export async function upsertOwnMemberPrivate(
     bloodGroup: Member['bloodGroup'];
     profession: string;
     photo?: string;
+    photoThumbUrl?: string;
     photoUpdatedAt?: string;
     publicContactConsent: boolean;
     phoneVisibilityConsent?: boolean;
@@ -564,6 +571,9 @@ export async function upsertOwnMemberPrivate(
         profession: clamp(data.profession, 150),
         designation: clamp(data.designation || 'আবেদনকারী', 120),
         photo: assertCleanMediaUrl(data.photo, 'প্রোফাইল ছবি'),
+        ...(data.photoThumbUrl !== undefined
+          ? { photoThumbUrl: assertCleanMediaUrl(data.photoThumbUrl, 'প্রোফাইল থাম্বনেইল') }
+          : {}),
         photoUpdatedAt: clamp(data.photoUpdatedAt || String(Date.now()), 60),
         role: data.role || 'pending',
         status: data.status || 'pending',
@@ -607,6 +617,9 @@ export async function upsertOwnMemberPrivate(
       };
       if (data.photo !== undefined) {
         payload.photo = assertCleanMediaUrl(data.photo, 'প্রোফাইল ছবি');
+        if (data.photoThumbUrl !== undefined) {
+          payload.photoThumbUrl = assertCleanMediaUrl(data.photoThumbUrl, 'প্রোফাইল থাম্বনেইল');
+        }
         payload.photoUpdatedAt = clamp(data.photoUpdatedAt || String(Date.now()), 60);
       }
       await updateDoc(doc(db, 'members_private', uid), payload);
@@ -640,6 +653,7 @@ export async function adminSetMemberPrivateStatus(
     bloodGroup?: Member['bloodGroup'];
     profession?: string;
     photo?: string;
+    photoThumbUrl?: string;
     photoUpdatedAt?: string;
     publicContactConsent?: boolean;
     phoneVisibilityConsent?: boolean;
@@ -695,6 +709,9 @@ export async function adminSetMemberPrivateStatus(
     if (updates.profession) payload.profession = clamp(updates.profession, 150);
     if (updates.photo !== undefined) {
       payload.photo = assertCleanMediaUrl(updates.photo, 'প্রোফাইল ছবি');
+      if (updates.photoThumbUrl !== undefined) {
+        payload.photoThumbUrl = assertCleanMediaUrl(updates.photoThumbUrl, 'প্রোফাইল থাম্বনেইল');
+      }
       payload.photoUpdatedAt = clamp(updates.photoUpdatedAt || String(Date.now()), 60);
     }
     const hasVisibilityUpdate =
@@ -1943,6 +1960,7 @@ export async function ensureRegisteredUserAccountDoc(
                       profession: clamp(memData.profession || 'সমাজসেবক', 150),
                       designation: clamp(memData.designation || 'সাধারণ সদস্য', 120),
                       photo: clamp(memData.photo || user.photoURL || '', 150000),
+                      ...(memData.photoThumbUrl ? { photoThumbUrl: clamp(memData.photoThumbUrl, 150000) } : {}),
                       photoUpdatedAt: clamp(memData.photoUpdatedAt || String(Date.now()), 60),
                       role: 'member',
                       status: 'approved',
@@ -2389,6 +2407,7 @@ export async function updateOrganizationSettingsDoc(settings: SiteContactSetting
       email: clamp(settings.email, 150),
       headerNoticeText: clamp(settings.headerNoticeText || '', 300),
       logoUrl: assertCleanMediaUrl(settings.logoUrl, 'প্রতিষ্ঠানের লোগো'),
+      logoUpdatedAt: clamp(settings.logoUpdatedAt || '', 60),
       facebookUrl: clamp(fbCheck.normalizedUrl, 300),
       youtubeUrl: clamp(ytCheck.normalizedUrl, 300),
       updatedAt: serverTimestamp(),
@@ -2597,6 +2616,7 @@ const buildPublicVerificationDocPayload = (params: {
   designation?: string;
   area?: string;
   photo?: string;
+  photoThumbUrl?: string;
   photoUpdatedAt?: string;
   publicContactConsent?: boolean;
   phoneVisibilityConsent?: boolean;
@@ -2643,6 +2663,7 @@ const buildPublicVerificationDocPayload = (params: {
     designation: clamp(params.designation || '', 120),
     area: clamp(params.area || '', 200),
     photo: clamp(params.photo || '', 150000),
+    photoThumbUrl: clamp(params.photoThumbUrl || '', 150000),
     photoUpdatedAt: clamp(params.photoUpdatedAt || '', 60),
     publicContactConsent: contactState.consent,
     phoneVisibilityConsent: contactState.consent,
@@ -2718,6 +2739,7 @@ export async function generateOrReissueIdCardDoc(params: {
           designation: existingCard.designation || member.designation,
           area: existingCard.area || member.area || 'যশোর',
           photo: existingCard.photo || member.photo || '',
+          photoThumbUrl: existingCard.photoThumbUrl || member.photoThumbUrl || '',
           photoUpdatedAt: existingCard.photoUpdatedAt || photoStamp,
           publicContactConsent: false,
           phoneVisibilityConsent: false,
@@ -2747,6 +2769,7 @@ export async function generateOrReissueIdCardDoc(params: {
         designation: member.designation,
         area: member.area || 'যশোর',
         photo: member.photo || '',
+        photoThumbUrl: member.photoThumbUrl || '',
         photoUpdatedAt: photoStamp,
         publicContactConsent: resolvedConsent,
         phoneVisibilityConsent: contactState.consent,
@@ -2788,6 +2811,7 @@ export async function generateOrReissueIdCardDoc(params: {
       whatsappConsent: contactState.whatsappConsent,
       whatsappEnabled: contactState.whatsappEnabled,
       photo: clamp(member.photo || '', 150000),
+      photoThumbUrl: clamp(member.photoThumbUrl || '', 150000),
       photoUpdatedAt: clamp(photoStamp, 60),
       phone: resolvedPhone,
       phoneNumber: resolvedPhone,
@@ -2851,6 +2875,7 @@ export async function generateOrReissueIdCardDoc(params: {
       bloodGroupConsent: member.bloodGroupConsent !== undefined ? Boolean(member.bloodGroupConsent) : true,
       publicContactConsent: resolvedConsent,
       photo: member.photo,
+      photoThumbUrl: member.photoThumbUrl || undefined,
       photoUpdatedAt: photoStamp,
       phone: resolvedPhone,
       verificationToken: newToken,
@@ -2902,6 +2927,7 @@ export async function setIdCardStatusDoc(
           designation: card.designation,
           area: card.area || 'যশোর',
           photo: card.photo || '',
+          photoThumbUrl: card.photoThumbUrl || '',
           photoUpdatedAt: card.photoUpdatedAt || '',
           publicContactConsent: card.publicContactConsent,
           phoneVisibilityConsent: card.phoneVisibilityConsent,
@@ -3000,6 +3026,7 @@ export async function syncMemberStatusToIdCard(
           designation: card.designation,
           area: card.area || 'যশোর',
           photo: card.photo || '',
+          photoThumbUrl: card.photoThumbUrl || '',
           photoUpdatedAt: card.photoUpdatedAt || '',
           publicContactConsent: card.publicContactConsent,
           phoneVisibilityConsent: card.phoneVisibilityConsent,
@@ -3045,6 +3072,7 @@ export async function syncOwnProfileToIdCard(
     phone?: string;
     phoneNumber?: string;
     photo?: string;
+    photoThumbUrl?: string;
     photoUpdatedAt?: string;
   }
 ): Promise<void> {
@@ -3116,8 +3144,15 @@ export async function syncOwnProfileToIdCard(
       payload.phone = contactState.rawPhone;
       payload.phoneNumber = contactState.rawPhone;
     }
+    const resolvedPhotoThumb =
+      updates.photoThumbUrl !== undefined
+        ? assertCleanMediaUrl(updates.photoThumbUrl, 'আইডি কার্ডের থাম্বনেইল')
+        : clamp(data.photoThumbUrl || '', 150000);
     if (updates.photo !== undefined) {
       payload.photo = resolvedPhoto;
+      if (updates.photoThumbUrl !== undefined) {
+        payload.photoThumbUrl = resolvedPhotoThumb;
+      }
       payload.photoUpdatedAt = resolvedPhotoStamp;
     }
 
@@ -3132,6 +3167,7 @@ export async function syncOwnProfileToIdCard(
             fullName: resolvedName,
             area: resolvedArea,
             photo: resolvedPhoto,
+            photoThumbUrl: resolvedPhotoThumb,
             photoUpdatedAt: resolvedPhotoStamp,
             publicContactConsent: contactState.consent,
             phoneVisibilityConsent: contactState.consent,
@@ -3212,6 +3248,11 @@ export async function syncAdminMemberToIdCard(
       whatsappConsent: contactState.whatsappConsent,
       whatsappEnabled: contactState.whatsappEnabled,
       photo: resolvedPhoto,
+      ...(member.photoThumbUrl !== undefined
+        ? { photoThumbUrl: assertCleanMediaUrl(member.photoThumbUrl, 'আইডি কার্ডের থাম্বনেইল') }
+        : existing.photoThumbUrl
+        ? { photoThumbUrl: clamp(existing.photoThumbUrl, 150000) }
+        : {}),
       photoUpdatedAt: photoStamp,
       status: resolvedCardStatus,
       memberStatus: resolvedMemberStatus,
@@ -3245,6 +3286,10 @@ export async function syncAdminMemberToIdCard(
           designation: member.designation,
           area: resolvedArea,
           photo: resolvedPhoto,
+          photoThumbUrl:
+            member.photoThumbUrl !== undefined
+              ? assertCleanMediaUrl(member.photoThumbUrl, 'আইডি কার্ডের থাম্বনেইল')
+              : existing.photoThumbUrl || '',
           photoUpdatedAt: photoStamp,
           publicContactConsent: contactState.consent,
           phoneVisibilityConsent: contactState.consent,
@@ -3287,6 +3332,7 @@ export async function fetchPublicCardVerification(
     let designation = typeof d.designation === 'string' ? d.designation : '';
     let area = typeof d.area === 'string' ? d.area : '';
     let photo = typeof d.photo === 'string' ? d.photo : '';
+    let photoThumbUrl = typeof d.photoThumbUrl === 'string' ? d.photoThumbUrl : '';
     let photoUpdatedAt = typeof d.photoUpdatedAt === 'string' ? d.photoUpdatedAt : '';
     let phoneVisibilityConsent =
       typeof d.phoneVisibilityConsent === 'boolean'
@@ -3313,6 +3359,7 @@ export async function fetchPublicCardVerification(
           designation = designation || String(pub.designation || '');
           area = area || String(pub.area || '');
           photo = photo || String(pub.photo || '');
+          photoThumbUrl = photoThumbUrl || String(pub.photoThumbUrl || '');
           photoUpdatedAt = photoUpdatedAt || String(pub.photoUpdatedAt || '');
           phoneVisibilityConsent =
             typeof pub.phoneVisibilityConsent === 'boolean'
@@ -3340,6 +3387,7 @@ export async function fetchPublicCardVerification(
       designation: designation || undefined,
       area: area || undefined,
       photo: photo || undefined,
+      photoThumbUrl: photoThumbUrl || undefined,
       photoUpdatedAt: photoUpdatedAt || undefined,
       publicContactConsent: phoneVisibilityConsent,
       phoneVisibilityConsent,
@@ -3605,6 +3653,11 @@ export async function adminLinkMemberToUserAccount(params: {
       profession: clamp(member.profession || 'সমাজসেবক', 150),
       designation: clamp(member.designation || 'সাধারণ সদস্য', 120),
       photo: clamp(member.photo || String(existingPriv?.photo || userAccount.photoURL || ''), 150000),
+      ...(member.photoThumbUrl
+        ? { photoThumbUrl: clamp(member.photoThumbUrl, 150000) }
+        : existingPriv?.photoThumbUrl
+        ? { photoThumbUrl: clamp(String(existingPriv.photoThumbUrl), 150000) }
+        : {}),
       photoUpdatedAt: clamp(member.photoUpdatedAt || String(Date.now()), 60),
       role: resolvedPrivRole,
       status: resolvedPrivStatus,
@@ -3933,6 +3986,7 @@ export async function adminUpdateMemberLifecycleStatus(params: {
             designation: card.designation,
             area: card.area || 'যশোর',
             photo: card.photo || '',
+            photoThumbUrl: card.photoThumbUrl || '',
             photoUpdatedAt: card.photoUpdatedAt || '',
             publicContactConsent: card.publicContactConsent,
             phoneVisibilityConsent: card.phoneVisibilityConsent,
@@ -4183,6 +4237,7 @@ export async function adminReconcileMemberStatusInconsistencies(params: {
             designation: card.designation,
             area: card.area || 'যশোর',
             photo: card.photo || '',
+            photoThumbUrl: card.photoThumbUrl || '',
             photoUpdatedAt: card.photoUpdatedAt || '',
             publicContactConsent: card.publicContactConsent,
             phoneVisibilityConsent: card.phoneVisibilityConsent,

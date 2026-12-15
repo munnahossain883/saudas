@@ -229,6 +229,7 @@ export const MemberIdCardPage: React.FC = () => {
           <div className="flex items-center gap-4">
             <MemberAvatar
               src={ownIdCard.photo}
+              thumbUrl={ownIdCard.photoThumbUrl}
               name={ownIdCard.fullName}
               version={ownIdCard.photoUpdatedAt}
               className="w-20 h-20 rounded-2xl object-cover border-2 border-emerald-600 bg-slate-100 shrink-0"

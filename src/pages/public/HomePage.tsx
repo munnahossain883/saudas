@@ -593,6 +593,7 @@ export const HomePage: React.FC = () => {
                   >
                     <MemberAvatar
                       src={member.photo}
+                      thumbUrl={member.photoThumbUrl}
                       name={member.name}
                       version={member.photoUpdatedAt}
                       className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0 bg-slate-100"

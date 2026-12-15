@@ -40,7 +40,13 @@ import {
   UserRole,
   VerificationErrorKind,
 } from '../types';
-import { getDefaultAvatarDataUrl } from './imageUtils';
+import {
+  applyPhotoCacheBuster,
+  computeCenterSquareCropRect,
+  getDefaultAvatarDataUrl,
+  isTemporaryLocalUrl,
+} from './imageUtils';
+export { computeCenterSquareCropRect };
 
 export type ConnectionState =
   | 'INITIALIZING'
@@ -1685,6 +1691,7 @@ export function buildSyncedIdCardPatch(params: {
     patch.whatsappEnabled = Boolean(member.whatsappEnabled);
   }
   if (member.photo !== undefined) patch.photo = member.photo.trim();
+  if (member.photoThumbUrl !== undefined) patch.photoThumbUrl = member.photoThumbUrl.trim();
   if (photoUpdatedAt !== undefined) patch.photoUpdatedAt = photoUpdatedAt;
   const resolvedPhone = (member.phoneNumber ?? member.phone)?.trim();
   if (resolvedPhone !== undefined) {
@@ -4059,3 +4066,58 @@ export function getSafeFooterSocialLinks(settings: {
     youtubeUrl: yt.valid && yt.normalizedUrl ? yt.normalizedUrl : null,
   };
 }
+
+/**
+ * Pure single-source-of-truth resolver for the organization logo.
+ * Never returns temporary blob:/file: URLs and applies a stable version stamp (logoUpdatedAt).
+ */
+export function resolveOrganizationLogoAsset(
+  settings?: { logoUrl?: string | null; logoUpdatedAt?: string | null } | null,
+  fallbackLogo = '/icon.svg'
+): { primarySrc: string; fallbackSrc: string; version: string; isCustom: boolean } {
+  const rawUrl = (settings?.logoUrl || '').trim();
+  const version = (settings?.logoUpdatedAt || '').trim();
+  if (!rawUrl || isTemporaryLocalUrl(rawUrl)) {
+    return {
+      primarySrc: fallbackLogo,
+      fallbackSrc: fallbackLogo,
+      version: '',
+      isCustom: false,
+    };
+  }
+  const primarySrc = rawUrl.startsWith('data:image/')
+    ? rawUrl
+    : applyPhotoCacheBuster(rawUrl, version) || rawUrl;
+  return {
+    primarySrc,
+    fallbackSrc: fallbackLogo,
+    version,
+    isCustom: true,
+  };
+}
+
+/**
+ * Pure single-source-of-truth resolver for member photos and lightweight thumbnails.
+ * Uses stable photoUpdatedAt stamps so browser & memory caches hit across views without flickering.
+ */
+export function resolveMemberPhotoAsset(
+  source?: {
+    photo?: string | null;
+    photoThumbUrl?: string | null;
+    photoUpdatedAt?: string | null;
+  } | null,
+  preferThumbnail = true
+): { src: string; fullSrc: string; thumbSrc: string; version: string } {
+  const version = (source?.photoUpdatedAt || '').trim();
+  const rawFull = (source?.photo || '').trim();
+  const rawThumb = (source?.photoThumbUrl || '').trim();
+  const fullSrc = rawFull && !isTemporaryLocalUrl(rawFull)
+    ? applyPhotoCacheBuster(rawFull, version) || rawFull
+    : '';
+  const thumbSrc = rawThumb && !isTemporaryLocalUrl(rawThumb)
+    ? applyPhotoCacheBuster(rawThumb, version) || rawThumb
+    : '';
+  const src = preferThumbnail ? thumbSrc || fullSrc : fullSrc || thumbSrc;
+  return { src, fullSrc, thumbSrc, version };
+}
+

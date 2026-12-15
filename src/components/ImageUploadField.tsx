@@ -29,8 +29,10 @@ export interface ImageUploadFieldProps {
   folder: ImageUploadFolder;
   value: string;
   onChange: (url: string) => void;
+  /** Optional callback receiving lightweight center-cropped portrait thumbnail URL for profile uploads. */
+  onThumbnailChange?: (thumbUrl: string) => void;
   /** Optional DB persistence hook invoked right after Storage upload finishes. If it fails, uploaded URL is preserved for 1-click DB retry. */
-  onPersistUrl?: (url: string) => Promise<void>;
+  onPersistUrl?: (url: string, thumbUrl?: string) => Promise<void>;
   /** Notifies parent form while upload or DB persist is in flight so premature submits are blocked. */
   onBusyChange?: (busy: boolean) => void;
   previewVariant?: 'avatar' | 'banner' | 'card' | 'square';
@@ -58,6 +60,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   folder,
   value,
   onChange,
+  onThumbnailChange,
   onPersistUrl,
   onBusyChange,
   previewVariant = 'card',
@@ -81,6 +84,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
   const [uploadedPendingUrl, setUploadedPendingUrl] = useState<string>('');
+  const [uploadedPendingThumbUrl, setUploadedPendingThumbUrl] = useState<string>('');
   const [urlDraft, setUrlDraft] = useState<string>('');
 
   const isBusy = phase === 'uploading' || phase === 'saving_db';
@@ -118,9 +122,10 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     };
   }, []);
 
-  const persistUploadedUrl = async (url: string) => {
+  const persistUploadedUrl = async (url: string, thumbUrl?: string) => {
     if (!onPersistUrl) {
       setUploadedPendingUrl('');
+      setUploadedPendingThumbUrl('');
       setPhase('success');
       revokeLocalPreview();
       return;
@@ -134,8 +139,9 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     });
 
     try {
-      await onPersistUrl(url);
+      await onPersistUrl(url, thumbUrl);
       setUploadedPendingUrl('');
+      setUploadedPendingThumbUrl('');
       setErrorMsg('');
       setPhase('success');
       setProgress({
@@ -147,6 +153,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     } catch (err) {
       const navOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
       setUploadedPendingUrl(url);
+      if (thumbUrl) setUploadedPendingThumbUrl(thumbUrl);
       setPhase('db_error');
       setErrorMsg(getUploadOrWriteErrorMessage(err, 'save', navOnline));
     }
@@ -174,12 +181,17 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       message: 'ছবি প্রস্তুত করা হচ্ছে...',
     });
 
+    let uploadedThumbUrl = '';
     const controller = createResumableImageUpload({
       file,
       folder,
       maxDimension,
       onProgress: (p) => {
         setProgress(p);
+      },
+      onThumbnailUrl: (thumbUrl) => {
+        uploadedThumbUrl = thumbUrl;
+        onThumbnailChange?.(thumbUrl);
       },
     });
     controllerRef.current = controller;
@@ -189,7 +201,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       controllerRef.current = null;
       onChange(remoteUrl);
       uploadLockRef.current = false;
-      await persistUploadedUrl(remoteUrl);
+      await persistUploadedUrl(remoteUrl, uploadedThumbUrl || undefined);
     } catch (err) {
       controllerRef.current = null;
       uploadLockRef.current = false;
@@ -235,7 +247,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   const handleRetryDbSave = () => {
     const targetUrl = uploadedPendingUrl || value;
     if (targetUrl && isPersistentRemoteMediaUrl(targetUrl)) {
-      void persistUploadedUrl(targetUrl);
+      void persistUploadedUrl(targetUrl, uploadedPendingThumbUrl || undefined);
     }
   };
 
@@ -244,10 +256,12 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     revokeLocalPreview();
     lastFileRef.current = null;
     setUploadedPendingUrl('');
+    setUploadedPendingThumbUrl('');
     setPhase('idle');
     setProgress(null);
     setErrorMsg('');
     onChange('');
+    onThumbnailChange?.('');
   };
 
   const handleApplyExternalUrl = () => {

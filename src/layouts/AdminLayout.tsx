@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { OfflineIndicator } from '../components/OfflineIndicator';
+import { OrgLogo } from '../components/OrgLogo';
 import { ToastContainer } from '../components/ToastContainer';
 import { useApp } from '../contexts/AppContext';
 import { logoutCurrentUser } from '../services/authService';
@@ -261,7 +262,12 @@ export const AdminLayout: React.FC = () => {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-72 bg-slate-900 text-slate-200 flex-col shrink-0 border-r border-slate-800 no-print">
         <div className="p-5 border-b border-slate-800 flex items-center gap-3">
-          <img src={contactSettings.logoUrl || '/icon.svg'} alt="সাউদাস" className="w-9 h-9 rounded-xl object-cover" />
+          <OrgLogo
+            logoUrl={contactSettings.logoUrl}
+            logoUpdatedAt={contactSettings.logoUpdatedAt}
+            alt="সাউদাস"
+            className="w-9 h-9 rounded-xl object-cover"
+          />
           <div className="min-w-0">
             <p className="text-sm font-bold text-white truncate">সাউদাস এডমিন প্যানেল</p>
             <p className="text-xs text-emerald-400 truncate">{effectiveRoleNameBn}</p>

@@ -23,6 +23,7 @@ export const AdminSystemSettingsPage: React.FC = () => {
   const [youtubeUrl, setYoutubeUrl] = useState(contactSettings.youtubeUrl || '');
   const [socialErrors, setSocialErrors] = useState<{ facebookUrl?: string; youtubeUrl?: string }>({});
   const [logoUrl, setLogoUrl] = useState(contactSettings.logoUrl || '');
+  const [logoUpdatedAt, setLogoUpdatedAt] = useState(contactSettings.logoUpdatedAt || '');
   const [saving, setSaving] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -37,6 +38,7 @@ export const AdminSystemSettingsPage: React.FC = () => {
     setFacebookUrl(contactSettings.facebookUrl || '');
     setYoutubeUrl(contactSettings.youtubeUrl || '');
     setLogoUrl(contactSettings.logoUrl || '');
+    setLogoUpdatedAt(contactSettings.logoUpdatedAt || '');
     setSocialErrors({});
   }, [contactSettings]);
 
@@ -72,6 +74,13 @@ export const AdminSystemSettingsPage: React.FC = () => {
     setSocialErrors({});
     setSaving(true);
     try {
+      const cleanLogoUrl = logoUrl.trim();
+      const logoChanged = cleanLogoUrl !== (contactSettings.logoUrl || '').trim();
+      const nextLogoUpdatedAt = cleanLogoUrl
+        ? logoChanged
+          ? logoUpdatedAt || String(Date.now())
+          : logoUpdatedAt || contactSettings.logoUpdatedAt || ''
+        : '';
       const next = {
         orgNameBn: orgNameBn.trim(),
         orgNameEn: orgNameEn.trim(),
@@ -81,7 +90,8 @@ export const AdminSystemSettingsPage: React.FC = () => {
         headerNoticeText: headerNoticeText.trim(),
         facebookUrl: fbCheck.normalizedUrl,
         youtubeUrl: ytCheck.normalizedUrl,
-        logoUrl: logoUrl.trim(),
+        logoUrl: cleanLogoUrl,
+        logoUpdatedAt: nextLogoUpdatedAt,
       };
       await updateOrganizationSettingsDoc(next);
       await recordAuditLog('UPDATE_ORGANIZATION_SETTINGS', 'organization_settings', 'main', undefined, next);
@@ -244,13 +254,16 @@ export const AdminSystemSettingsPage: React.FC = () => {
 
         <ImageUploadField
           label="সংস্থার অফিশিয়াল লোগো"
-          hint="হেডার, ফুটার ও এডমিন প্যানেলে প্রদর্শিত হবে (সর্বোচ্চ ৫১২ পিক্সেল স্বয়ংক্রিয় অপ্টিমাইজেশন)"
+          hint="হেডার, ফুটার, এডমিন প্যানেল ও ডিজিটাল আইডি কার্ডে সিঙ্ক হবে (সর্বোচ্চ ৫১২ পিক্সেল স্বয়ংক্রিয় অপ্টিমাইজেশন)"
           folder="logos"
           previewVariant="square"
           defaultFallbackUrl="/icon.svg"
           allowUrlInput
           value={logoUrl}
-          onChange={setLogoUrl}
+          onChange={(nextUrl) => {
+            setLogoUrl(nextUrl);
+            setLogoUpdatedAt(nextUrl.trim() ? String(Date.now()) : '');
+          }}
           onBusyChange={setUploadBusy}
           disabled={saving}
         />

@@ -276,4 +276,30 @@ test('Firestore Rules - Dirty Dozen Invariants Verification', () => {
     rulesContent,
     /function isValidBloodRequest\(data\)[\s\S]*'documentUrl'[\s\S]*data\.documentUrl is string && data\.documentUrl\.size\(\) <= 150000/
   );
+
+  // #33 Logo version stamp (logoUpdatedAt) & portrait thumbnail sync (photoThumbUrl) across member/ID card docs
+  assert.match(
+    rulesContent,
+    /function isValidOrganizationSetting\(data\)[\s\S]*'logoUpdatedAt'[\s\S]*data\.logoUpdatedAt is string && data\.logoUpdatedAt\.size\(\) <= 60/
+  );
+  assert.match(
+    rulesContent,
+    /function isValidMemberPublic\(data\)[\s\S]*'photoThumbUrl'[\s\S]*data\.photoThumbUrl is string && data\.photoThumbUrl\.size\(\) <= 150000/
+  );
+  assert.match(
+    rulesContent,
+    /function isValidMemberIdCard\(data\)[\s\S]*'photoThumbUrl'[\s\S]*data\.photoThumbUrl is string && data\.photoThumbUrl\.size\(\) <= 150000/
+  );
+  assert.match(
+    rulesContent,
+    /function isValidIdCardVerification\(data\)[\s\S]*'photoThumbUrl'[\s\S]*data\.photoThumbUrl is string && data\.photoThumbUrl\.size\(\) <= 150000/
+  );
+  assert.match(
+    rulesContent,
+    /match \/members_public\/\{memberId\}[\s\S]*affectedKeys\(\)\.hasOnly\([\s\S]*'photoThumbUrl'[\s\S]*'photoUpdatedAt'/
+  );
+  assert.match(
+    rulesContent,
+    /match \/member_id_cards\/\{cardId\}[\s\S]*affectedKeys\(\)\.hasOnly\([\s\S]*'photoThumbUrl'[\s\S]*'photoUpdatedAt'/
+  );
 });

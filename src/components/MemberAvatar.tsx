@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { applyPhotoCacheBuster, getDefaultAvatarDataUrl } from '../utils/imageUtils';
+import {
+  getDefaultAvatarDataUrl,
+  hasImageUrlLoaded,
+  markImageUrlLoaded,
+} from '../utils/imageUtils';
+import { resolveMemberPhotoAsset } from '../utils/logic';
 
 interface MemberAvatarProps {
   src?: string | null;
+  thumbUrl?: string | null;
+  preferThumb?: boolean;
   name?: string;
   version?: string | null;
   alt?: string;
@@ -11,6 +18,8 @@ interface MemberAvatarProps {
 
 export const MemberAvatar: React.FC<MemberAvatarProps> = React.memo(({
   src,
+  thumbUrl,
+  preferThumb = true,
   name = 'সদস্য',
   version,
   alt,
@@ -18,26 +27,43 @@ export const MemberAvatar: React.FC<MemberAvatarProps> = React.memo(({
 }) => {
   const [failed, setFailed] = useState(false);
 
-  const bustedSrc = applyPhotoCacheBuster(src, version);
+  const { src: resolvedSrc } = resolveMemberPhotoAsset(
+    {
+      photo: src,
+      photoThumbUrl: thumbUrl,
+      photoUpdatedAt: version,
+    },
+    preferThumb
+  );
+
+  const displaySrc =
+    !failed && resolvedSrc ? resolvedSrc : getDefaultAvatarDataUrl(name || 'স');
+
+  const [loaded, setLoaded] = useState<boolean>(() => hasImageUrlLoaded(displaySrc));
 
   useEffect(() => {
     setFailed(false);
-  }, [bustedSrc]);
-
-  const displaySrc =
-    !failed && bustedSrc ? bustedSrc : getDefaultAvatarDataUrl(name || 'স');
+    setLoaded(hasImageUrlLoaded(resolvedSrc || displaySrc));
+  }, [resolvedSrc, displaySrc]);
 
   return (
     <img
       src={displaySrc}
       alt={alt || name || 'সদস্য'}
+      onLoad={() => {
+        markImageUrlLoaded(displaySrc);
+        setLoaded(true);
+      }}
       onError={() => {
-        if (!failed) setFailed(true);
+        if (!failed) {
+          setFailed(true);
+        }
+        setLoaded(true);
       }}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      className={className}
+      className={`${className} ${!loaded ? 'animate-pulse bg-slate-200' : ''}`}
     />
   );
 });

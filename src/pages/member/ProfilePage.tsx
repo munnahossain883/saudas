@@ -54,6 +54,7 @@ export const ProfilePage: React.FC = () => {
   const [dob, setDob] = useState('');
   const [bloodGroup, setBloodGroup] = useState<BloodGroup>('O+');
   const [photo, setPhoto] = useState('');
+  const [photoThumbUrl, setPhotoThumbUrl] = useState('');
   const [photoUpdatedAt, setPhotoUpdatedAt] = useState('');
   const [phoneVisibilityConsent, setPhoneVisibilityConsent] = useState(false);
   const [whatsappConsent, setWhatsappConsent] = useState(false);
@@ -90,6 +91,7 @@ export const ProfilePage: React.FC = () => {
     setDob(currentMemberProfile.dob || '');
     setBloodGroup(currentMemberProfile.bloodGroup || 'O+');
     setPhoto(currentMemberProfile.photo || '');
+    setPhotoThumbUrl(currentMemberProfile.photoThumbUrl || '');
     setPhotoUpdatedAt(currentMemberProfile.photoUpdatedAt || '');
     setPhoneVisibilityConsent(consent);
     setWhatsappConsent(Boolean(currentMemberProfile.whatsappConsent));
@@ -137,9 +139,11 @@ export const ProfilePage: React.FC = () => {
     card: ownIdCard,
   });
 
-  const handlePersistUploadedPhoto = async (uploadedUrl: string) => {
+  const handlePersistUploadedPhoto = async (uploadedUrl: string, uploadedThumbUrl?: string) => {
     const versionStamp = String(Date.now());
+    const nextThumbUrl = uploadedUrl ? uploadedThumbUrl || '' : '';
     setPhoto(uploadedUrl);
+    setPhotoThumbUrl(nextThumbUrl);
     setPhotoUpdatedAt(versionStamp);
 
     const privSnap = await getDoc(doc(db, 'members_private', firebaseUser.uid));
@@ -176,6 +180,7 @@ export const ProfilePage: React.FC = () => {
         bloodGroupConsent,
         isAvailableForBlood,
         photo: uploadedUrl,
+        photoThumbUrl: nextThumbUrl,
         photoUpdatedAt: versionStamp,
         isNew: isNewPrivate,
         designation: linkedPublic?.designation || currentMemberProfile?.designation,
@@ -189,10 +194,12 @@ export const ProfilePage: React.FC = () => {
         writes.push(
           updateOwnMemberPublicProfile(linkedPublic.id, {
             photo: uploadedUrl,
+            photoThumbUrl: nextThumbUrl,
             photoUpdatedAt: versionStamp,
           }),
           syncOwnProfileToIdCard(linkedPublic.id, {
             photo: uploadedUrl,
+            photoThumbUrl: nextThumbUrl,
             photoUpdatedAt: versionStamp,
           })
         );
@@ -200,6 +207,7 @@ export const ProfilePage: React.FC = () => {
         const updatedAdminMember = {
           ...linkedPublic,
           photo: uploadedUrl,
+          photoThumbUrl: nextThumbUrl,
           photoUpdatedAt: versionStamp,
         };
         writes.push(
@@ -276,6 +284,7 @@ export const ProfilePage: React.FC = () => {
           bloodGroup,
           profession: profession.trim() || 'সমাজসেবক',
           photo,
+          photoThumbUrl,
           photoUpdatedAt: resolvedStamp,
           publicContactConsent: phoneVisibilityConsent,
           phoneVisibilityConsent,
@@ -299,6 +308,7 @@ export const ProfilePage: React.FC = () => {
               name: name.trim(),
               bloodGroup,
               photo,
+              photoThumbUrl,
               photoUpdatedAt: resolvedStamp,
               area: cleanArea,
               profession: profession.trim() || 'সমাজসেবক',
@@ -328,6 +338,7 @@ export const ProfilePage: React.FC = () => {
               phone: cleanPhone,
               phoneNumber: cleanPhone,
               photo,
+              photoThumbUrl,
               photoUpdatedAt: resolvedStamp,
             })
           );
@@ -343,6 +354,7 @@ export const ProfilePage: React.FC = () => {
             bloodGroup,
             profession: profession.trim() || 'সমাজসেবক',
             photo,
+            photoThumbUrl,
             photoUpdatedAt: resolvedStamp,
             publicContactConsent: phoneVisibilityConsent,
             phoneVisibilityConsent,
@@ -453,8 +465,10 @@ export const ProfilePage: React.FC = () => {
             value={photo || currentMemberProfile?.photo || ''}
             onChange={(url) => {
               setPhoto(url);
+              if (!url) setPhotoThumbUrl('');
               setPhotoUpdatedAt(String(Date.now()));
             }}
+            onThumbnailChange={setPhotoThumbUrl}
             onPersistUrl={handlePersistUploadedPhoto}
             onBusyChange={setPhotoUploadBusy}
             disabled={saving}

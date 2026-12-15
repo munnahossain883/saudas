@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { OfflineIndicator } from '../components/OfflineIndicator';
+import { OrgLogo } from '../components/OrgLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { ToastContainer } from '../components/ToastContainer';
 import { useApp } from '../contexts/AppContext';
@@ -75,7 +76,12 @@ export const MainLayout: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Brand Zone */}
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <img src={contactSettings.logoUrl || '/icon.svg'} alt="সাউদাস লোগো" className="w-9 h-9 rounded-xl shadow-xs object-cover" />
+            <OrgLogo
+              logoUrl={contactSettings.logoUrl}
+              logoUpdatedAt={contactSettings.logoUpdatedAt}
+              alt="সাউদাস লোগো"
+              className="w-9 h-9 rounded-xl shadow-xs object-cover"
+            />
             <div>
               <div className="text-base font-bold text-slate-900 leading-none">সাউদাস</div>
               <div className="text-[11px] text-emerald-700 font-medium leading-tight">
@@ -286,7 +292,13 @@ export const MainLayout: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="md:col-span-2 space-y-3">
             <div className="flex items-center gap-2.5">
-              <img src={contactSettings.logoUrl || '/icon.svg'} alt="সাউদাস" className="w-9 h-9 rounded-xl object-cover" />
+              <OrgLogo
+                logoUrl={contactSettings.logoUrl}
+                logoUpdatedAt={contactSettings.logoUpdatedAt}
+                alt="সাউদাস"
+                className="w-9 h-9 rounded-xl object-cover"
+                eager={false}
+              />
               <div>
                 <h2 className="text-base font-bold text-white">{contactSettings.orgNameBn}</h2>
                 <p className="text-xs text-emerald-400">{contactSettings.orgNameEn}</p>

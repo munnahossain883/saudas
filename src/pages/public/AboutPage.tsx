@@ -59,6 +59,7 @@ export const AboutPage: React.FC = () => {
               <div key={leader.id} className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">
                 <MemberAvatar
                   src={leader.photo}
+                  thumbUrl={leader.photoThumbUrl}
                   name={leader.name}
                   version={leader.photoUpdatedAt}
                   className="w-20 h-20 rounded-2xl object-cover mx-auto border border-emerald-200 bg-slate-100"

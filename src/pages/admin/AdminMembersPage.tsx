@@ -122,6 +122,7 @@ export const AdminMembersPage: React.FC = () => {
   const [memberStatus, setMemberStatus] = useState<'approved' | 'suspended' | 'banned' | 'expired'>('approved');
   const [statusReason, setStatusReason] = useState('');
   const [photo, setPhoto] = useState('');
+  const [photoThumbUrl, setPhotoThumbUrl] = useState('');
   const [photoUpdatedAt, setPhotoUpdatedAt] = useState('');
   const [serialNo, setSerialNo] = useState(75);
   const [publicContactConsent, setPublicContactConsent] = useState(false);
@@ -279,6 +280,7 @@ export const AdminMembersPage: React.FC = () => {
     );
     setStatusReason(m.statusReason || priv?.statusReason || '');
     setPhoto((priv?.photo && priv.photo.trim()) || m.photo || '');
+    setPhotoThumbUrl((priv?.photoThumbUrl && priv.photoThumbUrl.trim()) || m.photoThumbUrl || '');
     setPhotoUpdatedAt(priv?.photoUpdatedAt || m.photoUpdatedAt || '');
     setSerialNo(m.serialNo || 75);
     setPublicContactConsent(consent);
@@ -339,6 +341,7 @@ export const AdminMembersPage: React.FC = () => {
     setMemberStatus('approved');
     setStatusReason('');
     setPhoto('');
+    setPhotoThumbUrl('');
     setPhotoUpdatedAt('');
     setSerialNo(nextSerial);
     setPublicContactConsent(false);
@@ -455,6 +458,9 @@ export const AdminMembersPage: React.FC = () => {
     try {
       const stamp = photoUpdatedAt || String(Date.now());
       const resolvedPhoto = photo.trim() || editingMember.photo || getDefaultAvatarDataUrl(name.trim());
+      const resolvedPhotoThumbUrl =
+        photoThumbUrl.trim() ||
+        (photo.trim() === (editingMember.photo || '').trim() ? editingMember.photoThumbUrl || '' : '');
       const unifiedAddr = areaAddress.trim() || 'যশোর';
       const resolvedMemberCode =
         memberIdCode.trim() ||
@@ -499,6 +505,7 @@ export const AdminMembersPage: React.FC = () => {
         joinedDate: joinedDate.trim() || editingMember.joinedDate || '2026-01-01',
         profession: profession.trim() || 'সমাজসেবক',
         photo: resolvedPhoto,
+        photoThumbUrl: resolvedPhotoThumbUrl,
         photoUpdatedAt: stamp,
         publicContactConsent: consent,
         phoneVisibilityConsent: consent,
@@ -590,6 +597,7 @@ export const AdminMembersPage: React.FC = () => {
               bloodGroupConsent: updated.bloodGroupConsent,
               profession: updated.profession,
               photo: updated.photo,
+              photoThumbUrl: updated.photoThumbUrl,
               photoUpdatedAt: stamp,
               publicContactConsent: consent,
               phoneVisibilityConsent: consent,
@@ -660,6 +668,7 @@ export const AdminMembersPage: React.FC = () => {
           permanentAddress: priv?.permanentAddress || m.permanentAddress,
           dob: priv?.dob || m.dob,
           photo: (priv?.photo && priv.photo.trim()) || m.photo,
+          photoThumbUrl: (priv?.photoThumbUrl && priv.photoThumbUrl.trim()) || m.photoThumbUrl,
           photoUpdatedAt: priv?.photoUpdatedAt || m.photoUpdatedAt,
         },
         privatePhone: priv?.phone || directoryPrivateMap[m.id]?.phone || m.phone || '',
@@ -1002,6 +1011,7 @@ export const AdminMembersPage: React.FC = () => {
                     <div className="flex items-center gap-2.5">
                       <MemberAvatar
                         src={m.photo}
+                        thumbUrl={m.photoThumbUrl}
                         name={m.name}
                         version={m.photoUpdatedAt}
                         className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0 border border-slate-200"
@@ -1240,8 +1250,10 @@ export const AdminMembersPage: React.FC = () => {
                 value={photo || editingMember.photo || ''}
                 onChange={(url) => {
                   setPhoto(url);
+                  if (!url) setPhotoThumbUrl('');
                   setPhotoUpdatedAt(String(Date.now()));
                 }}
+                onThumbnailChange={setPhotoThumbUrl}
                 onBusyChange={setPhotoUploadBusy}
                 disabled={saving || !canEditMemberAccounts}
                 buttonLabel="ছবি পরিবর্তন / আপলোড করুন"

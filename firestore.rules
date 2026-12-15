@@ -262,7 +262,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'memberIdCode', 'name', 'designation', 'committeeType', 'area', 'bloodGroup', 'status', 'publicContactConsent']) &&
         data.keys().hasOnly([
           'id', 'uid', 'serialNo', 'memberIdCode', 'name', 'designation', 'committeeType', 'area',
-          'bloodGroup', 'profession', 'photo', 'photoUpdatedAt',
+          'bloodGroup', 'profession', 'photo', 'photoThumbUrl', 'photoUpdatedAt',
           'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
           'whatsappConsent', 'whatsappEnabled',
           'bloodGroupConsent', 'publicPhone', 'isAvailableForBlood', 'isFeatured',
@@ -290,6 +290,7 @@ service cloud.firestore {
         (!('serialNo' in data) || data.serialNo is number) &&
         (!('profession' in data) || (data.profession is string && data.profession.size() <= 150)) &&
         (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoThumbUrl' in data) || (data.photoThumbUrl is string && data.photoThumbUrl.size() <= 150000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
         (!('bloodGroupConsent' in data) || data.bloodGroupConsent is bool) &&
         (!('publicPhone' in data) || (data.publicPhone is string && data.publicPhone.size() <= 30 && (data.publicPhone == '' || canExposePublicPhone(data)))) &&
@@ -304,7 +305,7 @@ service cloud.firestore {
           'uid', 'memberId', 'memberIdCode', 'name', 'fatherName', 'motherName', 'email',
           'phone', 'phoneNumber',
           'address', 'presentAddress', 'permanentAddress', 'area', 'dob', 'bloodGroup',
-          'profession', 'designation', 'photo', 'photoUpdatedAt', 'role',
+          'profession', 'designation', 'photo', 'photoThumbUrl', 'photoUpdatedAt', 'role',
           'status', 'statusReason', 'statusUpdatedAt', 'statusUpdatedByUid',
           'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
           'whatsappConsent', 'whatsappEnabled',
@@ -333,6 +334,7 @@ service cloud.firestore {
         (!('profession' in data) || (data.profession is string && data.profession.size() <= 150)) &&
         (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
         (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoThumbUrl' in data) || (data.photoThumbUrl is string && data.photoThumbUrl.size() <= 150000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
         (!('publicContactConsent' in data) || data.publicContactConsent is bool) &&
         (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
@@ -438,7 +440,7 @@ service cloud.firestore {
           'bloodGroup', 'bloodGroupConsent', 'publicContactConsent',
           'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
           'whatsappConsent', 'whatsappEnabled',
-          'photo', 'photoUpdatedAt', 'phone', 'phoneNumber', 'verificationToken', 'issueDate', 'issueTime',
+          'photo', 'photoThumbUrl', 'photoUpdatedAt', 'phone', 'phoneNumber', 'verificationToken', 'issueDate', 'issueTime',
           'expiryDate', 'status', 'memberStatus', 'reissueCount', 'issuedByUid', 'revokedReason', 'createdAt', 'updatedAt'
         ]) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
@@ -473,6 +475,7 @@ service cloud.firestore {
         (!('joinedDate' in data) || (data.joinedDate is string && data.joinedDate.size() <= 30)) &&
         (!('issueTime' in data) || (data.issueTime is string && data.issueTime.size() <= 30)) &&
         (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoThumbUrl' in data) || (data.photoThumbUrl is string && data.photoThumbUrl.size() <= 150000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
         (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
@@ -483,7 +486,7 @@ service cloud.firestore {
       return data.keys().hasAll(['token', 'cardId', 'memberIdCode', 'orgName', 'validityStatus', 'issueDate', 'expiryDate', 'updatedAt']) &&
         data.keys().hasOnly([
           'token', 'cardId', 'cardNumber', 'memberIdCode', 'orgName', 'fullName', 'designation', 'area',
-          'photo', 'photoUpdatedAt', 'publicContactConsent',
+          'photo', 'photoThumbUrl', 'photoUpdatedAt', 'publicContactConsent',
           'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
           'whatsappConsent', 'whatsappEnabled',
           'publicPhone', 'memberStatus', 'cardStatus', 'validityStatus', 'revokedReason', 'issueDate', 'expiryDate', 'updatedAt'
@@ -498,6 +501,7 @@ service cloud.firestore {
         (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
         (!('area' in data) || (data.area is string && data.area.size() <= 200)) &&
         (!('photo' in data) || (data.photo is string && data.photo.size() <= 150000)) &&
+        (!('photoThumbUrl' in data) || (data.photoThumbUrl is string && data.photoThumbUrl.size() <= 150000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 60)) &&
         (!('publicContactConsent' in data) || data.publicContactConsent is bool) &&
         (!('phoneVisibilityConsent' in data) || data.phoneVisibilityConsent is bool) &&
@@ -905,7 +909,7 @@ service cloud.firestore {
 
     function isValidOrganizationSetting(data) {
       return data.keys().hasAll(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email']) &&
-        data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'logoUpdatedAt', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
         data.orgNameBn is string && data.orgNameBn.size() >= 2 && data.orgNameBn.size() <= 200 &&
         data.orgNameEn is string && data.orgNameEn.size() >= 2 && data.orgNameEn.size() <= 200 &&
         data.centralOfficeAddress is string && data.centralOfficeAddress.size() >= 2 && data.centralOfficeAddress.size() <= 300 &&
@@ -913,6 +917,7 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
         (!('headerNoticeText' in data) || (data.headerNoticeText is string && data.headerNoticeText.size() <= 300)) &&
         (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 150000)) &&
+        (!('logoUpdatedAt' in data) || (data.logoUpdatedAt is string && data.logoUpdatedAt.size() <= 60)) &&
         (!('facebookUrl' in data) || isValidHttpsOrEmptyUrl(data.facebookUrl)) &&
         (!('youtubeUrl' in data) || isValidHttpsOrEmptyUrl(data.youtubeUrl));
     }
@@ -1026,7 +1031,7 @@ service cloud.firestore {
           existing().uid == request.auth.uid &&
           existing().status == 'approved' &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'bloodGroup', 'photo', 'photoUpdatedAt', 'area', 'profession',
+            'name', 'bloodGroup', 'photo', 'photoThumbUrl', 'photoUpdatedAt', 'area', 'profession',
             'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
             'whatsappConsent', 'whatsappEnabled',
             'bloodGroupConsent', 'publicPhone', 'isAvailableForBlood', 'updatedAt'
@@ -1055,7 +1060,7 @@ service cloud.firestore {
           incoming().role == existing().role && incoming().status == existing().status &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'fatherName', 'motherName', 'phone', 'phoneNumber', 'address', 'presentAddress', 'permanentAddress',
-            'area', 'dob', 'bloodGroup', 'profession', 'photo', 'photoUpdatedAt',
+            'area', 'dob', 'bloodGroup', 'profession', 'photo', 'photoThumbUrl', 'photoUpdatedAt',
             'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
             'whatsappConsent', 'whatsappEnabled',
             'bloodGroupConsent', 'isAvailableForBlood', 'updatedAt'
@@ -1091,7 +1096,7 @@ service cloud.firestore {
             'bloodGroup', 'bloodGroupConsent', 'publicContactConsent',
             'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
             'whatsappConsent', 'whatsappEnabled',
-            'phone', 'phoneNumber', 'photo', 'photoUpdatedAt', 'updatedAt'
+            'phone', 'phoneNumber', 'photo', 'photoThumbUrl', 'photoUpdatedAt', 'updatedAt'
           ]) &&
           (!('phoneVisibilityApproved' in incoming()) || incoming().phoneVisibilityApproved == false || (isPhoneVisibilityApproved(existing()) && (!('phone' in incoming()) || !('phone' in existing()) || incoming().phone == existing().phone) && hasPhoneVisibilityConsent(incoming()))) &&
           (!('whatsappEnabled' in incoming()) || incoming().whatsappEnabled == false || (('whatsappEnabled' in existing()) && existing().whatsappEnabled == true && ('whatsappConsent' in incoming()) && incoming().whatsappConsent == true && isPhoneVisibilityApproved(incoming()) && hasPhoneVisibilityConsent(incoming())))
@@ -1116,7 +1121,7 @@ service cloud.firestore {
           get(/databases/$(database)/documents/member_id_cards/$(existing().cardId)).data.verificationToken == verificationToken &&
           isApprovedActiveMember() &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'fullName', 'area', 'photo', 'photoUpdatedAt',
+            'fullName', 'area', 'photo', 'photoThumbUrl', 'photoUpdatedAt',
             'publicContactConsent', 'phoneVisibilityConsent', 'phoneVisibilityApproved', 'phoneVisibilityStatus',
             'whatsappConsent', 'whatsappEnabled', 'publicPhone', 'updatedAt'
           ]) &&

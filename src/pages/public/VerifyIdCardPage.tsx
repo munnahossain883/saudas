@@ -292,6 +292,7 @@ export const VerifyIdCardPage: React.FC = () => {
                   <div className="p-4 sm:p-5 bg-white border-b border-slate-200 flex items-center gap-3.5 sm:gap-4">
                     <MemberAvatar
                       src={verification.photo}
+                      thumbUrl={verification.photoThumbUrl}
                       name={verification.fullName || verification.memberIdCode || 'SAUDAS'}
                       version={verification.photoUpdatedAt}
                       alt={verification.fullName || 'সদস্যের ছবি'}

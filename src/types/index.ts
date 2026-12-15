@@ -269,6 +269,7 @@ export interface Member {
   committeeType: 'executive' | 'general' | 'advisory';
   bloodGroup: BloodGroup;
   photo: string;
+  photoThumbUrl?: string;
   photoUpdatedAt?: string;
   address?: string;
   presentAddress?: string;
@@ -738,6 +739,7 @@ export interface SiteContactSettings {
   email: string;
   headerNoticeText: string;
   logoUrl?: string;
+  logoUpdatedAt?: string;
   facebookUrl?: string;
   youtubeUrl?: string;
 }
@@ -770,6 +772,7 @@ export interface MemberIdCardRecord {
   whatsappConsent?: boolean;
   whatsappEnabled?: boolean;
   photo: string;
+  photoThumbUrl?: string;
   photoUpdatedAt?: string;
   phone?: string;
   phoneNumber?: string;
@@ -796,6 +799,7 @@ export interface PublicIdCardVerification {
   designation?: string;
   area?: string;
   photo?: string;
+  photoThumbUrl?: string;
   photoUpdatedAt?: string;
   publicContactConsent?: boolean;
   phoneVisibilityConsent?: boolean;

@@ -3539,3 +3539,187 @@ test('DYNAMIC SEO & ADMIN KPI POLICY: Public routes indexable, private/admin rou
   assert.equal(adminOverviewMods.has('blood_requests'), true);
 });
 
+import {
+  computeCenterSquareCropRect,
+  resolveMemberPhotoAsset,
+  resolveOrganizationLogoAsset,
+} from './logic';
+import {
+  clearImageAssetCache,
+  getCachedDataUrlSync,
+  hasImageUrlLoaded,
+  markImageUrlLoaded,
+  preloadImageAsDataUrl,
+  setCachedDataUrlSync,
+} from './imageUtils';
+import { buildPublicOfflineCacheKey } from './cachePolicy';
+
+test('ID CARD LOGO & PHOTO ASSET RESOLUTION: Single source of truth for OrgLogo and MemberAvatar thumbnails', () => {
+  const customHttps = resolveOrganizationLogoAsset({
+    logoUrl: 'https://firebasestorage.googleapis.com/v0/b/saudas/o/logos%2Fofficial.png?alt=media',
+    logoUpdatedAt: '1765000000',
+  });
+  assert.equal(customHttps.isCustom, true);
+  assert.equal(customHttps.fallbackSrc, '/icon.svg');
+  assert.ok(customHttps.primarySrc.includes('v=1765000000'));
+
+  const dataLogo = resolveOrganizationLogoAsset({
+    logoUrl: 'data:image/png;base64,AAAA',
+    logoUpdatedAt: '1765000001',
+  });
+  assert.equal(dataLogo.isCustom, true);
+  assert.equal(dataLogo.primarySrc, 'data:image/png;base64,AAAA');
+
+  const blobFallback = resolveOrganizationLogoAsset({
+    logoUrl: 'blob:https://saudas.ai.studio/abc-123',
+    logoUpdatedAt: '999',
+  });
+  assert.equal(blobFallback.isCustom, false);
+  assert.equal(blobFallback.primarySrc, '/icon.svg');
+
+  const emptyLogo = resolveOrganizationLogoAsset(undefined);
+  assert.equal(emptyLogo.isCustom, false);
+  assert.equal(emptyLogo.primarySrc, '/icon.svg');
+
+  const memberThumb = resolveMemberPhotoAsset(
+    {
+      photo: 'https://cdn.example.com/members/full.jpg',
+      photoThumbUrl: 'https://cdn.example.com/members/thumb_192.webp',
+      photoUpdatedAt: '42',
+    },
+    true
+  );
+  assert.ok(memberThumb.src.includes('thumb_192.webp'));
+  assert.ok(memberThumb.src.includes('v=42'));
+
+  const memberFullCard = resolveMemberPhotoAsset(
+    {
+      photo: 'https://cdn.example.com/members/full.jpg',
+      photoThumbUrl: 'https://cdn.example.com/members/thumb_192.webp',
+      photoUpdatedAt: '42',
+    },
+    false
+  );
+  assert.ok(memberFullCard.src.includes('full.jpg'));
+  assert.ok(memberFullCard.src.includes('v=42'));
+
+  const memberBlobFallback = resolveMemberPhotoAsset(
+    {
+      photo: 'blob:http://localhost:3000/temp',
+      photoThumbUrl: 'blob:http://localhost:3000/temp-thumb',
+    },
+    true
+  );
+  assert.equal(memberBlobFallback.src, '');
+});
+
+test('PORTRAIT CROP & ID CARD SYNC PATCH: Top-biased center square crop and photoThumbUrl propagation', () => {
+  const portrait = computeCenterSquareCropRect(600, 900);
+  assert.equal(portrait.size, 600);
+  assert.equal(portrait.sx, 0);
+  assert.equal(portrait.sy, 60);
+
+  const landscape = computeCenterSquareCropRect(1200, 800);
+  assert.equal(landscape.size, 800);
+  assert.equal(landscape.sx, 200);
+  assert.equal(landscape.sy, 0);
+
+  const square = computeCenterSquareCropRect(400, 400);
+  assert.deepEqual(square, { sx: 0, sy: 0, size: 400 });
+
+  const patch = buildSyncedIdCardPatch({
+    member: {
+      id: 'mem_01',
+      serialNo: 1,
+      memberIdCode: 'SAUDAS-2026-001',
+      name: 'তানভীর আহমেদ',
+      designation: 'সাধারণ সম্পাদক',
+      committeeType: 'executive',
+      bloodGroup: 'A+',
+      area: 'যশোর',
+      profession: 'শিক্ষক',
+      photo: 'https://cdn.example.com/full.webp',
+      photoThumbUrl: 'https://cdn.example.com/thumb.webp',
+      photoUpdatedAt: '1765111222',
+      publicContactConsent: true,
+      phoneVisibilityConsent: true,
+      phoneVisibilityApproved: true,
+      whatsappConsent: true,
+      whatsappEnabled: true,
+      bloodGroupConsent: true,
+      status: 'approved',
+      role: 'member',
+      joinedDate: '2026-01-01',
+      isAvailableForBlood: true,
+    },
+    photoUpdatedAt: '1765111222',
+  });
+  assert.equal(patch.photo, 'https://cdn.example.com/full.webp');
+  assert.equal(patch.photoThumbUrl, 'https://cdn.example.com/thumb.webp');
+  assert.equal(patch.photoUpdatedAt, '1765111222');
+});
+
+test('IMAGE PRELOAD CACHE & CACHE SERVICE: Stable asset cache reuse, logo fallbackSrc, and settings invalidation', async () => {
+  clearImageAssetCache();
+
+  const emptyLogoData = await preloadImageAsDataUrl('', 'SAUDAS', { fallbackSrc: '/icon.svg' });
+  assert.equal(emptyLogoData, '/icon.svg');
+
+  const cachedUrl = 'https://cdn.example.com/logo.png?v=555';
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+  setCachedDataUrlSync(cachedUrl, dataUrl);
+  assert.equal(getCachedDataUrlSync(cachedUrl), dataUrl);
+  assert.equal(hasImageUrlLoaded(cachedUrl), true);
+
+  const preloaded = await preloadImageAsDataUrl(
+    'https://cdn.example.com/logo.png',
+    'SAUDAS',
+    { version: '555', fallbackSrc: '/icon.svg' }
+  );
+  assert.equal(preloaded, dataUrl);
+
+  markImageUrlLoaded('https://cdn.example.com/thumb.webp');
+  assert.equal(hasImageUrlLoaded('https://cdn.example.com/thumb.webp'), true);
+  clearImageAssetCache();
+  assert.equal(hasImageUrlLoaded('https://cdn.example.com/thumb.webp'), false);
+
+  const settingsCacheKey = buildPublicOfflineCacheKey('settings');
+  const store = new Map<string, string>([
+    [settingsCacheKey, '{"data":{"logoUrl":"old.png"}}'],
+  ]);
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+  const fakeStorage = {
+    get length() {
+      return store.size;
+    },
+    key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => {
+      store.clear();
+    },
+  };
+  Object.defineProperty(globalThis, 'window', { value: {}, configurable: true });
+  Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true });
+
+  const invalidatedKeys: string[] = [];
+  const unsubscribe = cacheService.subscribeCacheInvalidation((keys) => {
+    invalidatedKeys.push(...keys);
+  });
+
+  try {
+    cacheService.invalidateModules(['settings']);
+    assert.equal(store.has(settingsCacheKey), false);
+    assert.deepEqual(invalidatedKeys, ['settings']);
+  } finally {
+    unsubscribe();
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: prevLocalStorage, configurable: true });
+  }
+});

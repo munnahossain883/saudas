@@ -28,8 +28,10 @@ import { useApp } from '../contexts/AppContext';
 import { MemberIdCardRecord } from '../types';
 import { buildMemberIdCardPdf } from '../utils/idCardPdf';
 import {
-  applyPhotoCacheBuster,
+  getCachedDataUrlSync,
   getDefaultAvatarDataUrl,
+  hasImageUrlLoaded,
+  markImageUrlLoaded,
   preloadImageAsDataUrl,
 } from '../utils/imageUtils';
 import {
@@ -44,6 +46,8 @@ import {
   IdCardPrintPaperMode,
   resolveIdCardContactLine,
   resolveIdCardDisplayExtras,
+  resolveMemberPhotoAsset,
+  resolveOrganizationLogoAsset,
   toBengaliNumber,
 } from '../utils/logic';
 
@@ -222,7 +226,15 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
             <img
               src={resolvedLogo}
               alt="সাউদাস লোগো"
-              className="w-9 h-9 rounded-xl bg-white p-0.5 border border-blue-200/60 shrink-0 object-contain"
+              onLoad={() => markImageUrlLoaded(resolvedLogo)}
+              onError={(e) => {
+                if (e.currentTarget.src !== `${window.location.origin}/icon.svg` && !resolvedLogo.endsWith('/icon.svg')) {
+                  e.currentTarget.src = '/icon.svg';
+                }
+              }}
+              className={`w-9 h-9 rounded-xl bg-white p-0.5 border border-blue-200/60 shrink-0 object-contain ${
+                !hasImageUrlLoaded(resolvedLogo) ? 'animate-pulse' : ''
+              }`}
             />
             <div className="min-w-0 text-left">
               <h2 className="text-[11px] font-black text-white leading-tight truncate">
@@ -285,7 +297,16 @@ export const IdCardFrontFace = React.forwardRef<HTMLDivElement, CardFaceRenderPr
               <img
                 src={resolvedPhoto}
                 alt={card.fullName}
-                className="w-[60px] h-[60px] rounded-2xl object-cover border-[2.5px] border-emerald-700 shadow-sm bg-slate-100"
+                onLoad={() => markImageUrlLoaded(resolvedPhoto)}
+                onError={(e) => {
+                  const fallback = getDefaultAvatarDataUrl(card.fullName);
+                  if (e.currentTarget.src !== fallback) {
+                    e.currentTarget.src = fallback;
+                  }
+                }}
+                className={`w-[60px] h-[60px] rounded-2xl object-cover border-[2.5px] border-emerald-700 shadow-sm bg-slate-100 ${
+                  !hasImageUrlLoaded(resolvedPhoto) ? 'animate-pulse bg-slate-200' : ''
+                }`}
               />
               {consentedBloodGroup && (
                 <span
@@ -565,7 +586,15 @@ export const IdCardBackFace = React.forwardRef<HTMLDivElement, CardFaceRenderPro
           <img
             src={resolvedLogo}
             alt="সাউদাস লোগো"
-            className="w-9 h-9 rounded-xl bg-white p-0.5 border border-emerald-200/60 shrink-0 object-contain"
+            onLoad={() => markImageUrlLoaded(resolvedLogo)}
+            onError={(e) => {
+              if (e.currentTarget.src !== `${window.location.origin}/icon.svg` && !resolvedLogo.endsWith('/icon.svg')) {
+                e.currentTarget.src = '/icon.svg';
+              }
+            }}
+            className={`w-9 h-9 rounded-xl bg-white p-0.5 border border-emerald-200/60 shrink-0 object-contain ${
+              !hasImageUrlLoaded(resolvedLogo) ? 'animate-pulse' : ''
+            }`}
           />
           <div className="text-left min-w-0">
             <p className="text-[11px] font-black text-white leading-tight truncate">
@@ -730,12 +759,41 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
     addToast,
   } = useApp();
 
+  const cardId = card?.id || '';
+  const cardPhoto = card?.photo || '';
+  const cardPhotoThumb = card?.photoThumbUrl || '';
+  const cardPhotoUpdatedAt = card?.photoUpdatedAt || '';
+  const cardVerificationToken = card?.verificationToken || '';
+  const cardFullName = card?.fullName || '';
+  const orgLogoUrl = contactSettings.logoUrl || '';
+  const orgLogoUpdatedAt = contactSettings.logoUpdatedAt || '';
+
+  const initialLogoAsset = resolveOrganizationLogoAsset({
+    logoUrl: orgLogoUrl,
+    logoUpdatedAt: orgLogoUpdatedAt,
+  });
+  const initialPhotoAsset = resolveMemberPhotoAsset(
+    {
+      photo: cardPhoto,
+      photoThumbUrl: cardPhotoThumb,
+      photoUpdatedAt: cardPhotoUpdatedAt,
+    },
+    true
+  );
+
   const [viewSide, setViewSide] = useState<'both' | 'front' | 'back'>('both');
   const [paperMode, setPaperMode] = useState<IdCardPrintPaperMode>('cr80');
   const [isExporting, setIsExporting] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
-  const [resolvedPhoto, setResolvedPhoto] = useState('');
-  const [resolvedLogo, setResolvedLogo] = useState('/icon.svg');
+  const [resolvedPhoto, setResolvedPhoto] = useState<string>(
+    () =>
+      getCachedDataUrlSync(initialPhotoAsset.src) ||
+      initialPhotoAsset.src ||
+      getDefaultAvatarDataUrl(cardFullName || 'স')
+  );
+  const [resolvedLogo, setResolvedLogo] = useState<string>(
+    () => getCachedDataUrlSync(initialLogoAsset.primarySrc) || initialLogoAsset.primarySrc
+  );
   const [assetsReady, setAssetsReady] = useState(false);
   const [showEnlargeQrModal, setShowEnlargeQrModal] = useState(false);
 
@@ -755,7 +813,7 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
 
   // Isolate CR80/A4 print CSS & dynamic @page rule on document while modal is open
   useEffect(() => {
-    if (!card || !isAuthorized) return;
+    if (!cardId || !isAuthorized) return;
 
     document.body.classList.add('printing-id-card');
     if (paperMode === 'a4') {
@@ -783,54 +841,98 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
       const existing = document.getElementById('saudas-id-card-page-style');
       if (existing) existing.remove();
     };
-  }, [card, isAuthorized, paperMode]);
+  }, [cardId, isAuthorized, paperMode]);
 
-  // Preload QR, Photo (with cache-busting & safe fallback), and Org Logo as Data URLs
+  // Synchronously render cached/versioned assets immediately while warming DataURLs & QR for PDF/Print
   useEffect(() => {
-    if (!card || !isAuthorized) {
+    if (!cardId || !isAuthorized) {
       setQrDataUrl('');
-      setResolvedPhoto('');
       setAssetsReady(false);
       return;
     }
 
     let cancelled = false;
-    setAssetsReady(false);
     initialActionFiredRef.current = false;
+
+    const logoAsset = resolveOrganizationLogoAsset({
+      logoUrl: orgLogoUrl,
+      logoUpdatedAt: orgLogoUpdatedAt,
+    });
+    const photoAsset = resolveMemberPhotoAsset(
+      {
+        photo: cardPhoto,
+        photoThumbUrl: cardPhotoThumb,
+        photoUpdatedAt: cardPhotoUpdatedAt,
+      },
+      true
+    );
+
+    const immediatePhoto =
+      getCachedDataUrlSync(photoAsset.src) ||
+      photoAsset.src ||
+      getDefaultAvatarDataUrl(cardFullName || 'স');
+    const immediateLogo =
+      getCachedDataUrlSync(logoAsset.primarySrc) || logoAsset.primarySrc;
+
+    setResolvedPhoto(immediatePhoto);
+    setResolvedLogo(immediateLogo);
 
     const verifyOrigin =
       typeof window !== 'undefined' ? window.location.origin : 'https://saudas.org';
-    const verifyUrl = formatSecureQrVerifyUrl(card.verificationToken, verifyOrigin);
-    const bustedPhoto = applyPhotoCacheBuster(card.photo, card.photoUpdatedAt);
-    const logoSource = (contactSettings.logoUrl || '').trim() || '/icon.svg';
+    const verifyUrl = formatSecureQrVerifyUrl(cardVerificationToken, verifyOrigin);
 
-    Promise.all([
-      QRCode.toDataURL(verifyUrl, {
-        width: 512,
-        margin: 2,
-        color: { dark: '#000000', light: '#ffffff' },
-        errorCorrectionLevel: 'M',
-      }),
-      preloadImageAsDataUrl(bustedPhoto, card.fullName),
-      preloadImageAsDataUrl(logoSource, 'S'),
-    ])
-      .then(([qr, safePhoto, safeLogo]) => {
-        if (cancelled) return;
-        setQrDataUrl(qr);
-        setResolvedPhoto(safePhoto || getDefaultAvatarDataUrl(card.fullName));
-        setResolvedLogo(safeLogo || '/icon.svg');
-        setAssetsReady(true);
+    QRCode.toDataURL(verifyUrl, {
+      width: 512,
+      margin: 2,
+      color: { dark: '#000000', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    })
+      .then((qr) => {
+        if (!cancelled) {
+          setQrDataUrl(qr);
+          setAssetsReady(true);
+        }
       })
       .catch(() => {
+        if (!cancelled) {
+          setAssetsReady(true);
+        }
+      });
+
+    Promise.all([
+      preloadImageAsDataUrl(photoAsset.src, cardFullName || 'স', {
+        version: photoAsset.version,
+        preferOriginalOnCorsFailure: true,
+      }),
+      preloadImageAsDataUrl(logoAsset.primarySrc, 'SAUDAS', {
+        version: logoAsset.version,
+        fallbackSrc: logoAsset.fallbackSrc,
+        preferOriginalOnCorsFailure: true,
+      }),
+    ])
+      .then(([safePhoto, safeLogo]) => {
         if (cancelled) return;
-        setResolvedPhoto(getDefaultAvatarDataUrl(card.fullName));
-        setAssetsReady(true);
+        setResolvedPhoto(safePhoto || getDefaultAvatarDataUrl(cardFullName || 'স'));
+        setResolvedLogo(safeLogo || logoAsset.fallbackSrc);
+      })
+      .catch(() => {
+        // Keep immediate rendered URLs intact on transient preload errors
       });
 
     return () => {
       cancelled = true;
     };
-  }, [card, isAuthorized, contactSettings.logoUrl]);
+  }, [
+    cardId,
+    cardPhoto,
+    cardPhotoThumb,
+    cardPhotoUpdatedAt,
+    cardVerificationToken,
+    cardFullName,
+    orgLogoUrl,
+    orgLogoUpdatedAt,
+    isAuthorized,
+  ]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const isExpiredCard = Boolean(
@@ -872,12 +974,12 @@ export const PrintableMemberCardModal: React.FC<PrintableMemberCardModalProps> =
 
         const frontPng = await toPng(frontExportRef.current, {
           pixelRatio: 4,
-          cacheBust: true,
+          cacheBust: false,
           backgroundColor: '#ffffff',
         });
         const backPng = await toPng(backExportRef.current, {
           pixelRatio: 4,
-          cacheBust: true,
+          cacheBust: false,
           backgroundColor: '#ffffff',
         });
 

@@ -98,6 +98,7 @@ export const AdminIdCardsPage: React.FC = () => {
   const [editIssueDate, setEditIssueDate] = useState('');
   const [editExpiryDate, setEditExpiryDate] = useState('');
   const [editPhoto, setEditPhoto] = useState('');
+  const [editPhotoThumb, setEditPhotoThumb] = useState('');
   const [editPhotoStamp, setEditPhotoStamp] = useState('');
   const [photoUploadBusy, setPhotoUploadBusy] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
@@ -247,6 +248,12 @@ export const AdminIdCardsPage: React.FC = () => {
         member.photo ||
         ''
     );
+    setEditPhotoThumb(
+      (card?.photoThumbUrl && card.photoThumbUrl.trim()) ||
+        (priv?.photoThumbUrl && priv.photoThumbUrl.trim()) ||
+        member.photoThumbUrl ||
+        ''
+    );
     setEditPhotoStamp(card?.photoUpdatedAt || priv?.photoUpdatedAt || member.photoUpdatedAt || '');
   };
 
@@ -288,6 +295,9 @@ export const AdminIdCardsPage: React.FC = () => {
         bloodGroup: editBloodGroup,
         bloodGroupConsent: editBloodGroupConsent,
         photo: editPhoto.trim() || member.photo,
+        photoThumbUrl:
+          editPhotoThumb.trim() ||
+          (editPhoto.trim() === (member.photo || '').trim() ? member.photoThumbUrl || '' : ''),
         photoUpdatedAt: stamp,
       };
 
@@ -331,6 +341,7 @@ export const AdminIdCardsPage: React.FC = () => {
               bloodGroup: updatedMember.bloodGroup,
               bloodGroupConsent: updatedMember.bloodGroupConsent,
               photo: updatedMember.photo,
+              photoThumbUrl: updatedMember.photoThumbUrl,
               photoUpdatedAt: stamp,
             },
             !hasPriv
@@ -555,6 +566,7 @@ export const AdminIdCardsPage: React.FC = () => {
                     <div className="flex items-center gap-2.5">
                       <MemberAvatar
                         src={(card?.photo && card.photo.trim()) || member.photo}
+                        thumbUrl={(card?.photoThumbUrl && card.photoThumbUrl.trim()) || member.photoThumbUrl}
                         name={member.name}
                         version={card?.photoUpdatedAt || member.photoUpdatedAt}
                         className="w-9 h-9 rounded-lg object-cover bg-slate-100 shrink-0 border border-slate-200"
@@ -789,8 +801,10 @@ export const AdminIdCardsPage: React.FC = () => {
                 value={editPhoto}
                 onChange={(url) => {
                   setEditPhoto(url);
+                  if (!url) setEditPhotoThumb('');
                   setEditPhotoStamp(String(Date.now()));
                 }}
+                onThumbnailChange={setEditPhotoThumb}
                 onBusyChange={setPhotoUploadBusy}
                 disabled={savingDetails}
                 buttonLabel="নতুন ছবি আপলোড করুন"

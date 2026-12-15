@@ -32,6 +32,52 @@ class SmartCacheAndMetricsStore {
   private metricsListeners = new Set<(m: FirestoreUsageMetrics) => void>();
   private quotaCooldownUntil = 0;
   private memoryCountsCache = new Map<string, { count: number; cachedAt: number }>();
+  private invalidationListeners = new Set<(keys: ManagedModuleKey[]) => void>();
+  private syncChannel: BroadcastChannel | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        this.syncChannel = new BroadcastChannel('saudas_cache_sync');
+        (this.syncChannel as unknown as { unref?: () => void }).unref?.();
+        this.syncChannel.onmessage = (event: MessageEvent) => {
+          const payload = event?.data as { type?: string; keys?: ManagedModuleKey[] } | null;
+          if (payload?.type === 'invalidate' && Array.isArray(payload.keys) && payload.keys.length > 0) {
+            for (const key of payload.keys) {
+              this.memoryPublicCache.delete(`pub:${key}`);
+              if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+                try {
+                  localStorage.removeItem(buildPublicOfflineCacheKey(key));
+                } catch {
+                  // Ignore storage removal errors
+                }
+              }
+            }
+            this.notifyInvalidationListeners(payload.keys);
+          }
+        };
+      } catch {
+        this.syncChannel = null;
+      }
+    }
+  }
+
+  private notifyInvalidationListeners(keys: ManagedModuleKey[]): void {
+    this.invalidationListeners.forEach((cb) => {
+      try {
+        cb(keys);
+      } catch {
+        // Ignore subscriber error
+      }
+    });
+  }
+
+  subscribeCacheInvalidation(cb: (keys: ManagedModuleKey[]) => void): () => void {
+    this.invalidationListeners.add(cb);
+    return () => {
+      this.invalidationListeners.delete(cb);
+    };
+  }
 
   private metrics: Omit<FirestoreUsageMetrics, 'activeListeners' | 'activeListenerNames'> = {
     reads: 0,
@@ -398,6 +444,13 @@ class SmartCacheAndMetricsStore {
   invalidateModules(keys: ManagedModuleKey[], uid: string | null = null): void {
     for (const key of keys) {
       this.memoryPublicCache.delete(`pub:${key}`);
+      if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem(buildPublicOfflineCacheKey(key));
+        } catch {
+          // Ignore
+        }
+      }
       if (uid) {
         const uKey = buildUserScopedCacheKey(uid, key);
         this.memoryUserCache.delete(uKey);
@@ -437,6 +490,14 @@ class SmartCacheAndMetricsStore {
         if (inFlightKey.startsWith(`${key}:`)) {
           this.inFlightRequests.delete(inFlightKey);
         }
+      }
+    }
+    this.notifyInvalidationListeners(keys);
+    if (this.syncChannel && keys.length > 0) {
+      try {
+        this.syncChannel.postMessage({ type: 'invalidate', keys });
+      } catch {
+        // Ignore broadcast errors
       }
     }
   }
