@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /id-card
+Disallow: /messenger
+Disallow: /notifications
+Disallow: /my-applications
+Disallow: /application-status
+Disallow: /propose-event
+
+Sitemap: https://saudas.ai.studio/sitemap.xml

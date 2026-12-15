@@ -30,6 +30,8 @@ class SmartCacheAndMetricsStore {
   private inFlightRequests = new Map<string, Promise<unknown>>();
   private activeListenerCounts = new Map<string, number>();
   private metricsListeners = new Set<(m: FirestoreUsageMetrics) => void>();
+  private quotaCooldownUntil = 0;
+  private memoryCountsCache = new Map<string, { count: number; cachedAt: number }>();
 
   private metrics: Omit<FirestoreUsageMetrics, 'activeListeners' | 'activeListenerNames'> = {
     reads: 0,
@@ -105,8 +107,22 @@ class SmartCacheAndMetricsStore {
 
   recordFailure(isQuota = false) {
     this.metrics.failedRequests += 1;
-    if (isQuota) this.metrics.quotaErrors += 1;
+    if (isQuota) {
+      this.metrics.quotaErrors += 1;
+      this.triggerQuotaCooldown();
+    }
     this.emitMetrics();
+  }
+
+  triggerQuotaCooldown(durationMs = 60_000): void {
+    const nextUntil = Date.now() + Math.max(5_000, durationMs);
+    if (nextUntil > this.quotaCooldownUntil) {
+      this.quotaCooldownUntil = nextUntil;
+    }
+  }
+
+  isQuotaCooldownActive(now = Date.now()): boolean {
+    return now < this.quotaCooldownUntil;
   }
 
   registerListener(name: string): () => void {
@@ -314,6 +330,44 @@ class SmartCacheAndMetricsStore {
     }
   }
 
+  getCachedCount(key: string, ttlMs = 300_000): number | null {
+    const mem = this.memoryCountsCache.get(key);
+    if (mem && isCacheEntryFresh(mem.cachedAt, ttlMs)) {
+      return mem.count;
+    }
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem(`saudas_cnt_${key}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { count: number; cachedAt: number };
+          if (
+            parsed &&
+            typeof parsed.count === 'number' &&
+            isCacheEntryFresh(parsed.cachedAt, ttlMs)
+          ) {
+            this.memoryCountsCache.set(key, parsed);
+            return parsed.count;
+          }
+        }
+      } catch {
+        // Ignore malformed count cache
+      }
+    }
+    return null;
+  }
+
+  setCachedCount(key: string, count: number): void {
+    const entry = { count, cachedAt: Date.now() };
+    this.memoryCountsCache.set(key, entry);
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(`saudas_cnt_${key}`, JSON.stringify(entry));
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   /**
    * Reads persisted offline fallback data ONLY when genuinely offline or backend is unreachable.
    */
@@ -358,6 +412,22 @@ class SmartCacheAndMetricsStore {
       if (key === 'members' && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         try {
           localStorage.removeItem(`${PUBLIC_OFFLINE_STORAGE_PREFIX}approved_members_count`);
+        } catch {
+          // Ignore
+        }
+      }
+      if (key === 'users') {
+        this.memoryCountsCache.delete('registered_users_count');
+        try {
+          sessionStorage.removeItem('saudas_cnt_registered_users_count');
+        } catch {
+          // Ignore
+        }
+      }
+      if (key === 'audit_logs') {
+        this.memoryCountsCache.delete('audit_logs_count');
+        try {
+          sessionStorage.removeItem('saudas_cnt_audit_logs_count');
         } catch {
           // Ignore
         }

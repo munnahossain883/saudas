@@ -1919,6 +1919,20 @@ export function getAdminRoleShortSummary(
   return 'নির্ধারিত প্রশাসনিক মডিউল পরিচালনা';
 }
 
+export function resolveAuthProviderId(
+  providerData?: ReadonlyArray<{ providerId?: string | null }> | null,
+  providerId?: string | null
+): string {
+  if (providerId === 'google.com' || providerData?.some((p) => p.providerId === 'google.com')) {
+    return 'google.com';
+  }
+  if (providerId === 'password' || providerData?.some((p) => p.providerId === 'password')) {
+    return 'password';
+  }
+  const first = providerData?.[0]?.providerId || providerId || 'password';
+  return String(first).slice(0, 80) || 'password';
+}
+
 export function isGoogleAuthUser(
   providerData?: ReadonlyArray<{ providerId?: string | null }> | null,
   providerId?: string | null
@@ -1927,7 +1941,7 @@ export function isGoogleAuthUser(
   return Boolean(providerData?.some((p) => p.providerId === 'google.com'));
 }
 
-export function buildGoogleUserCreatePayload(
+export function buildRegisteredUserCreatePayload(
   user: {
     uid: string;
     displayName?: string | null;
@@ -1938,10 +1952,10 @@ export function buildGoogleUserCreatePayload(
   },
   nowIso: string
 ): RegisteredUserAccount {
-  const googleProvider =
-    user.providerData?.find((p) => p.providerId === 'google.com')?.providerId ||
-    (user.providerId === 'google.com' ? 'google.com' : user.providerData?.[0]?.providerId || 'google.com');
-  const displayName = (user.displayName || '').trim().slice(0, 150) || 'Google ব্যবহারকারী';
+  const resolvedProvider = resolveAuthProviderId(user.providerData, user.providerId);
+  const defaultName =
+    resolvedProvider === 'google.com' ? 'Google ব্যবহারকারী' : 'নিবন্ধিত ব্যবহারকারী';
+  const displayName = (user.displayName || '').trim().slice(0, 150) || defaultName;
   const email = (user.email || '').trim().slice(0, 200);
   const photoURL = (user.photoURL || '').trim().slice(0, 2000);
 
@@ -1950,7 +1964,7 @@ export function buildGoogleUserCreatePayload(
     displayName,
     email,
     photoURL,
-    providerId: googleProvider.slice(0, 80),
+    providerId: resolvedProvider,
     accountRole: 'registered_user',
     accountStatus: 'active',
     membershipStatus: 'not_a_member',
@@ -1959,7 +1973,7 @@ export function buildGoogleUserCreatePayload(
   };
 }
 
-export function buildGoogleUserReloginPatch(
+export function buildRegisteredUserReloginPatch(
   user: {
     displayName?: string | null;
     email?: string | null;
@@ -1975,37 +1989,43 @@ export function buildGoogleUserReloginPatch(
   providerId: string;
   lastLoginAt: string;
 } {
-  const googleProvider =
-    user.providerData?.find((p) => p.providerId === 'google.com')?.providerId ||
-    (user.providerId === 'google.com' ? 'google.com' : user.providerData?.[0]?.providerId || 'google.com');
+  const resolvedProvider = resolveAuthProviderId(user.providerData, user.providerId);
+  const defaultName =
+    resolvedProvider === 'google.com' ? 'Google ব্যবহারকারী' : 'নিবন্ধিত ব্যবহারকারী';
   return {
-    displayName: (user.displayName || '').trim().slice(0, 150) || 'Google ব্যবহারকারী',
+    displayName: (user.displayName || '').trim().slice(0, 150) || defaultName,
     email: (user.email || '').trim().slice(0, 200),
     photoURL: (user.photoURL || '').trim().slice(0, 2000),
-    providerId: googleProvider.slice(0, 80),
+    providerId: resolvedProvider,
     lastLoginAt: nowIso.slice(0, 50),
   };
 }
+
+export const buildGoogleUserCreatePayload = buildRegisteredUserCreatePayload;
+export const buildGoogleUserReloginPatch = buildRegisteredUserReloginPatch;
 
 export function getDeterministicSignupNotifId(uid: string): string {
   return `signup_${uid.trim().slice(0, 110)}`;
 }
 
-export function buildGoogleSignupAdminNotification(params: {
+export function buildUserSignupAdminNotification(params: {
   uid: string;
   displayName: string;
   email: string;
   photoURL: string;
   registeredAt: string;
+  providerId?: string;
 }) {
   const notifId = getDeterministicSignupNotifId(params.uid);
   const cleanName = (params.displayName || '').trim().slice(0, 120) || 'নতুন ব্যবহারকারী';
   const cleanEmail = (params.email || '').trim().slice(0, 180);
   const cleanPhoto = (params.photoURL || '').trim().slice(0, 2000);
   const cleanTime = (params.registeredAt || '').trim().slice(0, 50);
+  const isGoogle = !params.providerId || params.providerId === 'google.com';
+  const viaLabel = isGoogle ? 'Google অ্যাকাউন্ট' : 'ইমেইল ও পাসওয়ার্ড';
   const message = cleanEmail
-    ? `${cleanName} (${cleanEmail}) Google অ্যাকাউন্ট দিয়ে সাউদাস পোর্টালে নিবন্ধন করেছেন। এখনো সদস্যপদ আবেদন করেননি।`
-    : `${cleanName} Google অ্যাকাউন্ট দিয়ে সাউদাস পোর্টালে নিবন্ধন করেছেন। এখনো সদস্যপদ আবেদন করেননি।`;
+    ? `${cleanName} (${cleanEmail}) ${viaLabel} দিয়ে সাউদাস পোর্টালে নিবন্ধন করেছেন। এখনো সদস্যপদ আবেদন করেননি।`
+    : `${cleanName} ${viaLabel} দিয়ে সাউদাস পোর্টালে নিবন্ধন করেছেন। এখনো সদস্যপদ আবেদন করেননি।`;
 
   return {
     id: notifId,
@@ -2013,7 +2033,9 @@ export function buildGoogleSignupAdminNotification(params: {
     recipientUid: 'admins',
     recipientMemberId: '',
     type: 'user_signup' as const,
-    title: 'নতুন ব্যবহারকারী Google দিয়ে সাইন আপ করেছেন',
+    title: isGoogle
+      ? 'নতুন ব্যবহারকারী Google দিয়ে সাইন আপ করেছেন'
+      : 'নতুন ব্যবহারকারী পোর্টালে নিবন্ধন করেছেন',
     message: message.slice(0, 1000),
     body: message.slice(0, 1000),
     relatedId: params.uid.trim().slice(0, 128),
@@ -2025,6 +2047,8 @@ export function buildGoogleSignupAdminNotification(params: {
     registeredAt: cleanTime,
   };
 }
+
+export const buildGoogleSignupAdminNotification = buildUserSignupAdminNotification;
 
 export function hasApprovedMembershipAccess(params: {
   role?: UserRole | null;

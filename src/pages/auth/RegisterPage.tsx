@@ -84,6 +84,7 @@ export const RegisterPage: React.FC = () => {
     setFormError('');
     try {
       const user = await signInWithGoogle();
+      if (!user) return;
       if (!fullName && user.displayName) setFullName(user.displayName);
       if (!email && user.email) setEmail(user.email);
       addToast({ type: 'success', title: 'Google অ্যাকাউন্ট সংযুক্ত হয়েছে' });

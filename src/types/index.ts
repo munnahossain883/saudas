@@ -373,6 +373,7 @@ export interface BloodRequest {
   patientCondition?: string;
   expiresAt?: string;
   reason: string;
+  documentUrl?: string;
   postedByUid?: string;
   postedBy: string;
   postedAt: string;

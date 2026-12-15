@@ -3433,3 +3433,109 @@ test('ID Card Extra Display Fields & Contact Line strictly use real data with ze
     }
   );
 });
+
+import {
+  buildRegisteredUserCreatePayload,
+  buildRegisteredUserReloginPatch,
+  buildUserSignupAdminNotification,
+  resolveAuthProviderId,
+} from './logic';
+import { buildOrganizationJsonLd, resolveRouteSeoMetadata } from './seo';
+
+test('UNIFIED AUTH PAYLOADS: Email/Password and Google users produce sanitized /users docs without passwords', () => {
+  assert.equal(resolveAuthProviderId([{ providerId: 'password' }], undefined), 'password');
+  assert.equal(resolveAuthProviderId([{ providerId: 'google.com' }], 'password'), 'google.com');
+
+  const emailCreate = buildRegisteredUserCreatePayload(
+    {
+      uid: 'uid_email_1',
+      displayName: 'রফিকুল ইসলাম',
+      email: 'rafiq@example.com',
+      photoURL: '',
+      providerData: [{ providerId: 'password' }],
+    },
+    '2026-12-15T10:00:00Z'
+  );
+  assert.equal(emailCreate.uid, 'uid_email_1');
+  assert.equal(emailCreate.providerId, 'password');
+  assert.equal(emailCreate.accountRole, 'registered_user');
+  assert.equal(emailCreate.accountStatus, 'active');
+  assert.equal(emailCreate.membershipStatus, 'not_a_member');
+  assert.equal('password' in emailCreate, false);
+
+  const googleCreate = buildRegisteredUserCreatePayload(
+    {
+      uid: 'uid_google_1',
+      displayName: '',
+      email: 'google@example.com',
+      photoURL: 'https://lh3.googleusercontent.com/a/photo.jpg',
+      providerId: 'google.com',
+    },
+    '2026-12-15T10:05:00Z'
+  );
+  assert.equal(googleCreate.providerId, 'google.com');
+  assert.equal(googleCreate.displayName, 'Google ব্যবহারকারী');
+  assert.equal(googleCreate.membershipStatus, 'not_a_member');
+
+  const reloginPatch = buildRegisteredUserReloginPatch(
+    {
+      displayName: 'নতুন নাম',
+      email: 'rafiq@example.com',
+      photoURL: '',
+      providerId: 'password',
+    },
+    '2026-12-15T11:00:00Z'
+  );
+  assert.equal(reloginPatch.providerId, 'password');
+  assert.equal(reloginPatch.lastLoginAt, '2026-12-15T11:00:00Z');
+  assert.equal('accountRole' in reloginPatch, false);
+
+  const emailNotif = buildUserSignupAdminNotification({
+    uid: 'uid_email_1',
+    displayName: 'রফিকুল ইসলাম',
+    email: 'rafiq@example.com',
+    photoURL: '',
+    registeredAt: '2026-12-15T10:00:00Z',
+    providerId: 'password',
+  });
+  assert.equal(emailNotif.recipientUid, 'admins');
+  assert.ok(emailNotif.message.includes('ইমেইল ও পাসওয়ার্ড'));
+});
+
+test('DYNAMIC SEO & ADMIN KPI POLICY: Public routes indexable, private/admin routes noindex, NGO JSON-LD valid, /admin loads events', () => {
+  const homeSeo = resolveRouteSeoMetadata('/');
+  assert.equal(homeSeo.robots, 'index, follow');
+
+  const membersSeo = resolveRouteSeoMetadata('/members/');
+  assert.equal(membersSeo.robots, 'index, follow');
+  assert.ok(membersSeo.title.includes('সদস্য ডিরেক্টরি'));
+
+  const adminSeo = resolveRouteSeoMetadata('/admin/members');
+  assert.equal(adminSeo.robots, 'noindex, nofollow');
+
+  const dashboardSeo = resolveRouteSeoMetadata('/dashboard');
+  assert.equal(dashboardSeo.robots, 'noindex, nofollow');
+
+  const jsonLd = buildOrganizationJsonLd({
+    origin: 'https://saudas.ai.studio/',
+    hotlineNumber: '01724120376',
+    email: 'contact@saudas.org',
+    address: 'যশোর, বাংলাদেশ',
+    facebookUrl: 'https://facebook.com/saudas',
+    youtubeUrl: 'javascript:alert(1)',
+  });
+  assert.equal(jsonLd['@type'], 'NGO');
+  assert.equal(jsonLd.url, 'https://saudas.ai.studio');
+  assert.deepEqual(jsonLd.sameAs, ['https://facebook.com/saudas']);
+
+  const adminOverviewMods = getRequiredModulesForRoute('/admin', {
+    isSignedIn: true,
+    isAdmin: true,
+    isApprovedMember: true,
+  });
+  assert.equal(adminOverviewMods.has('events'), true);
+  assert.equal(adminOverviewMods.has('members'), true);
+  assert.equal(adminOverviewMods.has('donations'), true);
+  assert.equal(adminOverviewMods.has('blood_requests'), true);
+});
+

@@ -270,4 +270,10 @@ test('Firestore Rules - Dirty Dozen Invariants Verification', () => {
     rulesContent,
     /match \/organization_settings\/\{docId\}[\s\S]*hasAdminPermission\('settings\.manage'\)/
   );
+
+  // #32 Blood request optional documentUrl upload validation (string <= 150KB)
+  assert.match(
+    rulesContent,
+    /function isValidBloodRequest\(data\)[\s\S]*'documentUrl'[\s\S]*data\.documentUrl is string && data\.documentUrl\.size\(\) <= 150000/
+  );
 });

@@ -558,7 +558,7 @@ service cloud.firestore {
           'id', 'requestIdCode', 'applicationId', 'applicationType', 'applicantType', 'applicantMemberId',
           'patientName', 'isAnonymized', 'bloodGroup', 'unitsNeeded', 'hospital', 'hospitalAddress', 'location',
           'neededDate', 'neededTime', 'patientCondition', 'expiresAt', 'contactPerson', 'contactPhone', 'urgency',
-          'reason', 'status', 'adminRemarks', 'nextSteps', 'closingRemarks', 'assignedAdminUid', 'assignedAdminName',
+          'reason', 'documentUrl', 'status', 'adminRemarks', 'nextSteps', 'closingRemarks', 'assignedAdminUid', 'assignedAdminName',
           'lastActionAt', 'statusHistory', 'postedByUid', 'postedBy', 'postedAt', 'createdAt', 'updatedAt'
         ]) &&
         data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 150 &&
@@ -584,6 +584,7 @@ service cloud.firestore {
         (!('patientCondition' in data) || (data.patientCondition is string && data.patientCondition.size() <= 500)) &&
         (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 30)) &&
         (!('reason' in data) || (data.reason is string && data.reason.size() <= 500)) &&
+        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 150000)) &&
         (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 500)) &&
         (!('nextSteps' in data) || (data.nextSteps is string && data.nextSteps.size() <= 500)) &&
         (!('closingRemarks' in data) || (data.closingRemarks is string && data.closingRemarks.size() <= 500)) &&

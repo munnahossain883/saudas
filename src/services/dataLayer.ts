@@ -72,6 +72,15 @@ export async function fetchServerFirstDoc<T = DocumentData>(
 ): Promise<DocumentSnapshot<T>> {
   const exec = async () => {
     const startedAt = Date.now();
+    if (cacheService.isQuotaCooldownActive()) {
+      try {
+        const cachedSnap = await getDoc(ref);
+        cacheService.recordCacheHit();
+        return cachedSnap;
+      } catch {
+        // Proceed to standard error path below
+      }
+    }
     try {
       const snap = await withRetry(() => getDocFromServer(ref), { maxRetries: 1, timeoutMs: 8000 });
       cacheService.recordRead(1);
@@ -80,6 +89,12 @@ export async function fetchServerFirstDoc<T = DocumentData>(
       const cat = classifyBackendError(error);
       if (cat === 'quota_exceeded') {
         cacheService.recordFailure(true);
+        try {
+          const cachedSnap = await getDoc(ref);
+          if (cachedSnap.exists()) return cachedSnap;
+        } catch {
+          // Fall through and throw quota error
+        }
         throw error;
       }
       if (cat === 'permission' || cat === 'auth_expired') {
@@ -111,6 +126,15 @@ export async function fetchServerFirstQuery<T = DocumentData>(
   dedupeKey?: string
 ): Promise<QuerySnapshot<T>> {
   const exec = async () => {
+    if (cacheService.isQuotaCooldownActive()) {
+      try {
+        const cachedSnap = await getDocs(q);
+        cacheService.recordCacheHit();
+        return cachedSnap;
+      } catch {
+        // Proceed below
+      }
+    }
     try {
       const snap = await withRetry(() => getDocsFromServer(q), { maxRetries: 1, timeoutMs: 9000 });
       cacheService.recordRead(Math.max(1, snap.size));
@@ -136,17 +160,31 @@ export async function fetchServerFirstQuery<T = DocumentData>(
 }
 
 /**
- * Safe aggregate count via Firestore `getCountFromServer()` to avoid scanning entire collections for totals.
+ * Safe aggregate count via Firestore `getCountFromServer()` with quota circuit-breaker & session caching.
  */
 export async function fetchCollectionCountSafe(
   q: Query<DocumentData>,
-  dedupeKey: string
+  dedupeKey: string,
+  options?: { cacheKey?: string; ttlMs?: number }
 ): Promise<number | null> {
+  if (options?.cacheKey) {
+    const cached = cacheService.getCachedCount(options.cacheKey, options.ttlMs ?? 300_000);
+    if (cached !== null) {
+      return cached;
+    }
+  }
+  if (cacheService.isQuotaCooldownActive()) {
+    return null;
+  }
   return cacheService.dedupeAsync(dedupeKey, async () => {
     try {
       const snap = await withRetry(() => getCountFromServer(q), { maxRetries: 1, timeoutMs: 6000 });
       cacheService.recordRead(1);
-      return snap.data().count;
+      const count = snap.data().count;
+      if (options?.cacheKey) {
+        cacheService.setCachedCount(options.cacheKey, count);
+      }
+      return count;
     } catch (error) {
       const cat = classifyBackendError(error);
       cacheService.recordFailure(cat === 'quota_exceeded');

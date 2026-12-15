@@ -99,11 +99,12 @@ export const AdminLayout: React.FC = () => {
       },
       {
         id: 'blood',
-        label: 'রক্তদান ও আবেদন হাব',
-        icon: Droplet,
+        label: 'সহায়তা ব্যবস্থাপনা',
+        icon: HandHeart,
         items: [
-          { to: '/admin/requests', label: 'আবেদন ট্র্যাকিং হাব', icon: ClipboardList, show: canAny('assistance.manage', 'blood.manage') },
+          { to: '/admin/assistance', label: 'মানবিক সহায়তার আবেদন', icon: HandHeart, show: canAny('assistance.manage') },
           { to: '/admin/blood', label: 'রক্তদান অনুরোধ অনুমোদন', icon: Droplet, show: canAny('blood.manage') },
+          { to: '/admin/requests', label: 'আবেদন ট্র্যাকিং হাব', icon: ClipboardList, show: canAny('assistance.manage', 'blood.manage') },
         ].filter((item) => item.show),
       },
       {
@@ -126,7 +127,6 @@ export const AdminLayout: React.FC = () => {
           { to: '/admin/notices', label: 'নোটিশ ও ঘোষণা', icon: Bell, show: canAny('notices.manage') },
           { to: '/admin/banners', label: 'হোমপেজ ব্যানার ব্যবস্থাপনা', icon: SlidersHorizontal, show: canAny('banner.manage', 'gallery.manage') },
           { to: '/admin/gallery', label: 'মিডিয়া গ্যালারি', icon: ImageIcon, show: canAny('gallery.manage') },
-          { to: '/admin/assistance', label: 'মানবিক সহায়তার আবেদন', icon: HandHeart, show: canAny('assistance.manage') },
         ].filter((item) => item.show),
       },
       {

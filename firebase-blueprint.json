@@ -219,6 +219,7 @@
         "contactPhone": { "type": "string", "maxLength": 30 },
         "urgency": { "type": "string", "enum": ["critical", "high", "normal"] },
         "reason": { "type": "string", "maxLength": 500 },
+        "documentUrl": { "type": "string", "maxLength": 150000 },
         "status": {
           "type": "string",
           "enum": [

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Droplet, Lock } from 'lucide-react';
+import { ImageUploadField } from '../../components/ImageUploadField';
 import { useApp } from '../../contexts/AppContext';
 import { signInWithGoogle } from '../../services/authService';
 import { createBloodRequestDoc } from '../../services/firestoreService';
@@ -42,6 +43,8 @@ export const SubmitBloodRequestPage: React.FC = () => {
   const [urgency, setUrgency] = useState<BloodRequest['urgency']>('high');
   const [patientCondition, setPatientCondition] = useState('');
   const [reason, setReason] = useState('');
+  const [documentUrl, setDocumentUrl] = useState('');
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (!authReady || (firebaseUser && membershipLoading)) {
@@ -58,6 +61,7 @@ export const SubmitBloodRequestPage: React.FC = () => {
   const handleQuickGoogleSignIn = async () => {
     try {
       const user = await signInWithGoogle();
+      if (!user) return;
       if (!contactPerson && user.displayName) {
         setContactPerson(user.displayName);
       }
@@ -102,6 +106,7 @@ export const SubmitBloodRequestPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || uploadBusy) return;
     if (!patientName.trim() || !hospital.trim() || !location.trim() || !contactPerson.trim() || !contactPhone.trim()) {
       addToast({ type: 'error', title: 'তথ্য অসম্পূর্ণ', message: 'অনুগ্রহ করে সকল আবশ্যক ঘর পূরণ করুন।' });
       return;
@@ -133,6 +138,7 @@ export const SubmitBloodRequestPage: React.FC = () => {
           contactPhone: contactPhone.trim(),
           urgency,
           reason: reason.trim() || 'জরুরি চিকিৎসা প্রয়োজনে রক্ত আবশ্যক',
+          ...(documentUrl ? { documentUrl } : {}),
           status: autoApprove ? 'approved' : 'pending',
           postedByUid: firebaseUser.uid,
           postedBy:
@@ -359,12 +365,21 @@ export const SubmitBloodRequestPage: React.FC = () => {
           />
         </div>
 
+        <ImageUploadField
+          folder="assistance"
+          label="প্রেসক্রিপশন / হাসপাতালের রিকুইজিশন ছবি (ঐচ্ছিক)"
+          value={documentUrl}
+          onChange={(url) => setDocumentUrl(url)}
+          onBusyChange={setUploadBusy}
+          hint="সর্বোচ্চ ৫ মেগাবাইট (JPG, PNG, WEBP)। আপলোডের সময় রিয়েল-টাইম শতাংশ প্রদর্শিত হবে।"
+        />
+
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || uploadBusy}
           className="w-full py-3 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-sm font-bold cursor-pointer transition"
         >
-          {submitting ? 'জমা হচ্ছে...' : 'রক্তের অনুরোধ জমা দিন'}
+          {uploadBusy ? 'ছবি আপলোড সম্পন্ন হচ্ছে...' : submitting ? 'জমা হচ্ছে...' : 'রক্তের অনুরোধ জমা দিন'}
         </button>
       </form>
     </div>

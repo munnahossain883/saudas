@@ -3,15 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Bell,
+  Calendar,
   CheckCircle2,
   Database,
   DollarSign,
   Droplet,
   HandHeart,
+  Receipt,
   ShieldCheck,
   UserCheck,
-  UserPlus,
   Users,
+  UserX,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { markNotificationReadDoc, seedOfficialDatabase } from '../../services/firestoreService';
@@ -31,7 +33,6 @@ import {
 export const AdminOverviewPage: React.FC = () => {
   const {
     firebaseUser,
-    adminRoles,
     notifications,
     unreadNotificationsCount,
     effectiveRole,
@@ -41,11 +42,11 @@ export const AdminOverviewPage: React.FC = () => {
     isSuperAdmin,
     isDbSeeded,
     members,
-    registeredUsers,
     countsSummary,
     memberApplications,
     donations,
     expenses,
+    events,
     bloodRequests,
     assistanceApplications,
     auditLogs,
@@ -65,32 +66,27 @@ export const AdminOverviewPage: React.FC = () => {
     [members]
   );
 
+  const unregisteredMembersCount = useMemo(
+    () => members.filter((m) => !m.uid || !m.uid.trim()).length,
+    [members]
+  );
+
   const pendingAppsCount = useMemo(
     () => memberApplications.filter((a) => a.status === 'pending' || a.status === 'under_review').length,
     [memberApplications]
   );
 
-  const nonMemberRegisteredUsersCount = useMemo(
-    () => registeredUsers.filter((u) => u.membershipStatus === 'not_a_member').length,
-    [registeredUsers]
+  const upcomingPublishedEventsCount = useMemo(
+    () => events.filter((e) => e.published && e.status === 'upcoming').length,
+    [events]
   );
-
-  const activeAdminsCount = useMemo(() => {
-    const activeEntries = adminRoles.filter(
-      (entry) => getAdminAssignmentStatusLabel(entry).code === 'active'
-    );
-    const hasCurrentBootstrapInList =
-      firebaseUser?.uid && adminRoles.some((entry) => entry.uid === firebaseUser.uid);
-    return isSuperAdmin && !hasCurrentBootstrapInList
-      ? activeEntries.length + 1
-      : activeEntries.length;
-  }, [adminRoles, isSuperAdmin, firebaseUser?.uid]);
 
   const activeBloodRequestsCount = useMemo(
     () =>
       bloodRequests.filter(
         (b) =>
           b.status === 'pending' ||
+          b.status === 'under_review' ||
           b.status === 'approved' ||
           b.status === 'searching_donor' ||
           b.status === 'donor_found'
@@ -109,6 +105,11 @@ export const AdminOverviewPage: React.FC = () => {
   const canSeeRoles = isSuperAdmin || hasPermission('roles.manage');
   const canSeeBlood = isSuperAdmin || canCoordinateBlood(effectiveRole, effectivePermissions);
   const canSeeFinances = isSuperAdmin || canManageFinances(effectiveRole, effectivePermissions);
+  const canSeeEvents =
+    isSuperAdmin ||
+    hasPermission('events.create') ||
+    hasPermission('events.edit') ||
+    hasPermission('events.delete');
   const canSeeAssistance = isSuperAdmin || hasPermission('assistance.manage');
   const canSeeAuditLogs = isSuperAdmin || hasPermission('audit_logs.view');
 
@@ -202,8 +203,8 @@ export const AdminOverviewPage: React.FC = () => {
         </div>
       )}
 
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Exact 10 KPI Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {canSeeMembers && (
           <>
             <Link
@@ -223,16 +224,16 @@ export const AdminOverviewPage: React.FC = () => {
 
             <Link
               to="/admin/members"
-              className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+              className="bg-white border border-slate-200 hover:border-slate-400 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-500">অনুমোদিত সদস্য</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                  {toBengaliNumber(countsSummary.approvedMembersCount ?? approvedMembersCount)} জন
+                <p className="text-xs font-semibold text-slate-500">নিবন্ধন না করা সদস্য</p>
+                <p className="text-2xl font-bold text-slate-800 mt-1 tabular-nums">
+                  {toBengaliNumber(unregisteredMembersCount)} জন
                 </p>
               </div>
-              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <UserX className="w-5 h-5" />
               </div>
             </Link>
           </>
@@ -255,91 +256,87 @@ export const AdminOverviewPage: React.FC = () => {
           </Link>
         )}
 
-        {(canSeeApplications || canSeeMembers) && (
+        {canSeeMembers && (
           <Link
-            to="/admin/registered-users"
-            className="bg-white border border-slate-200 hover:border-sky-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+            to="/admin/members"
+            className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
           >
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500">নতুন নিবন্ধিত ব্যবহারকারী</p>
-              <p className="text-2xl font-bold text-sky-800 mt-1 tabular-nums">
-                {toBengaliNumber(countsSummary.registeredUsersCount ?? registeredUsers.length)} জন
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                সদস্য নন: {toBengaliNumber(nonMemberRegisteredUsersCount)} জন
+              <p className="text-xs font-semibold text-slate-500">অনুমোদিত সদস্য</p>
+              <p className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
+                {toBengaliNumber(countsSummary.approvedMembersCount ?? approvedMembersCount)} জন
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
-              <UserPlus className="w-5 h-5" />
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
             </div>
           </Link>
         )}
 
-        <Link
-          to={canSeeRoles ? '/admin/roles' : '/admin'}
-          className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
-        >
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-500">মোট অ্যাডমিন</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-              {toBengaliNumber(activeAdminsCount)} জন
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-        </Link>
-
-        {canSeeBlood && (
+        {canSeeFinances && (
           <>
             <Link
-              to="/admin/blood"
-              className="bg-white border border-slate-200 hover:border-red-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+              to="/admin/donations"
+              className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-500">মোট রক্তের আবেদন</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                  {toBengaliNumber(bloodRequests.length)} টি
+                <p className="text-xs font-semibold text-slate-500">মোট যাচাইকৃত অনুদান</p>
+                <p className="text-xl font-bold text-emerald-700 mt-1 tabular-nums truncate">
+                  {formatTaka(financial.totalVerifiedDonations)}
                 </p>
               </div>
-              <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                <Droplet className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <DollarSign className="w-5 h-5" />
               </div>
             </Link>
 
             <Link
-              to="/admin/blood"
-              className="bg-white border border-slate-200 hover:border-red-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+              to="/admin/expenses"
+              className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-500">চলমান রক্তের অনুরোধ</p>
-                <p className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
-                  {toBengaliNumber(activeBloodRequestsCount)} টি
+                <p className="text-xs font-semibold text-slate-500">মোট অনুমোদিত ব্যয়</p>
+                <p className="text-xl font-bold text-blue-700 mt-1 tabular-nums truncate">
+                  {formatTaka(financial.totalApprovedExpenses)}
                 </p>
               </div>
-              <div className="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-                <Droplet className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                <Receipt className="w-5 h-5" />
               </div>
             </Link>
           </>
         )}
 
-        {canSeeFinances && (
+        {canSeeEvents && (
           <Link
-            to="/admin/donations"
+            to="/admin/events"
             className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
           >
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500">মোট অনুদান</p>
-              <p className="text-xl sm:text-2xl font-bold text-emerald-700 mt-1 tabular-nums truncate">
-                {formatTaka(financial.totalVerifiedDonations)}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                অপেক্ষমাণ যাচাই: {toBengaliNumber(financial.pendingDonationsCount)} টি
+              <p className="text-xs font-semibold text-slate-500">চলমান কর্মসূচি</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                {toBengaliNumber(upcomingPublishedEventsCount)} টি
               </p>
             </div>
             <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <DollarSign className="w-5 h-5" />
+              <Calendar className="w-5 h-5" />
+            </div>
+          </Link>
+        )}
+
+        {canSeeBlood && (
+          <Link
+            to="/admin/blood"
+            className="bg-white border border-slate-200 hover:border-red-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">জরুরি রক্তের অনুরোধ</p>
+              <p className="text-2xl font-bold text-red-700 mt-1 tabular-nums">
+                {toBengaliNumber(activeBloodRequestsCount)} টি
+              </p>
+            </div>
+            <div className="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+              <Droplet className="w-5 h-5" />
             </div>
           </Link>
         )}
@@ -347,10 +344,10 @@ export const AdminOverviewPage: React.FC = () => {
         {canSeeAssistance && (
           <Link
             to="/admin/assistance"
-            className="bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+            className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
           >
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500">মানবিক সহায়তার আবেদন</p>
+              <p className="text-xs font-semibold text-slate-500">নতুন সহায়তা আবেদন</p>
               <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {toBengaliNumber(openAssistanceCount)} টি
               </p>
@@ -360,6 +357,21 @@ export const AdminOverviewPage: React.FC = () => {
             </div>
           </Link>
         )}
+
+        <Link
+          to="/notifications"
+          className="bg-white border border-slate-200 hover:border-amber-300 rounded-2xl p-5 flex items-center justify-between gap-3 transition"
+        >
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-500">নতুন নোটিফিকেশন</p>
+            <p className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">
+              {toBengaliNumber(unreadNotificationsCount)} টি
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" />
+          </div>
+        </Link>
       </div>
 
       {/* Recent Notifications & Recent Activities */}
@@ -395,11 +407,11 @@ export const AdminOverviewPage: React.FC = () => {
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-2">
                       {!item.isRead && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                        <Bell className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                       )}
                       {item.type === 'user_signup' && (
                         <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold shrink-0">
-                          Google সাইন-আপ
+                          নতুন সাইন-আপ
                         </span>
                       )}
                       <span

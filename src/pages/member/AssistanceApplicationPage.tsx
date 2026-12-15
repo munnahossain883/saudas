@@ -57,6 +57,7 @@ export const AssistanceApplicationPage: React.FC = () => {
   const handleQuickSignIn = async () => {
     try {
       const user = await signInWithGoogle();
+      if (!user) return;
       if (!applicantName && user.displayName) setApplicantName(user.displayName);
       addToast({ type: 'success', title: 'Google সাইন-ইন সম্পন্ন হয়েছে' });
     } catch (err) {

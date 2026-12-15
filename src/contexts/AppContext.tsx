@@ -33,7 +33,8 @@ import {
   notifyMutationInvalidation,
   subscribeModuleInvalidations,
 } from '../services/dataLayer';
-import { trackGoogleUserSignUp } from '../services/firestoreService';
+import { completeGoogleRedirectSignIn } from '../services/authService';
+import { ensureRegisteredUserAccountDoc } from '../services/firestoreService';
 import {
   AdminPermissionKey,
   AdminRoleDefinition,
@@ -91,7 +92,6 @@ import {
   hasAdminPermission,
   isAdminAssignmentActive,
   isAdminRole,
-  isGoogleAuthUser,
   mapBackendCategoryToVerificationKind,
   mergeNotificationsWithReadReceipts,
   normalizeGalleryItem,
@@ -511,6 +511,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setModuleErrors({});
     };
 
+    completeGoogleRedirectSignIn()
+      .then((res) => {
+        if (res.collisionError) {
+          addToast({
+            type: 'warning',
+            title: 'ইমেইল অ্যাকাউন্ট পাওয়া গেছে',
+            message: res.collisionError.message,
+          });
+        }
+      })
+      .catch(() => {});
+
     const unsub = onIdTokenChanged(
       auth,
       (user) => {
@@ -665,14 +677,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           setOwnUserAccount(null);
           const currentUser = auth.currentUser;
-          if (
-            currentUser &&
-            isGoogleAuthUser(currentUser.providerData, currentUser.providerId) &&
-            !backfilledGoogleUidsRef.current.has(activeUid)
-          ) {
+          if (currentUser && !backfilledGoogleUidsRef.current.has(activeUid)) {
             backfilledGoogleUidsRef.current.add(activeUid);
-            trackGoogleUserSignUp(currentUser).catch((err) => {
-              console.warn('Google user account backfill warning:', err);
+            ensureRegisteredUserAccountDoc(currentUser).catch((err) => {
+              console.warn('Registered user account backfill warning:', err);
             });
           }
         }
@@ -1325,10 +1333,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setModOffline,
   ]);
 
-  // 3E. Blood Requests — Realtime ONLY on Home/Blood/Dashboard/AdminBlood routes (strictly unsubscribed elsewhere!)
+  // 3E. Blood Requests — TTL-cached fetch on Home (`/`), real-time ONLY on Blood/Dashboard/Admin routes!
   useEffect(() => {
     if (!needBlood) return;
+    let active = true;
     const t0 = Date.now();
+    const isHomeRoute = location.pathname === '/';
+
+    if (isHomeRoute && !canCoordBlood) {
+      if (retryEpoch === 0) {
+        const cached = cacheService.getFreshSessionData<BloodRequest[]>('blood_requests');
+        if (cached) {
+          setFirestoreBlood(cached);
+          setModLoading('blood_requests', false);
+          clearModuleError('blood_requests');
+          return;
+        }
+      }
+
+      setModLoading('blood_requests', firestoreBlood === null);
+      const qHomeBlood = query(
+        collection(db, 'blood_requests'),
+        where('status', 'in', [...PUBLIC_ACTIVE_BLOOD_STATUSES, 'fulfilled', 'completed']),
+        limit(15)
+      );
+
+      fetchServerFirstQuery(qHomeBlood, `blood_requests:home:${retryEpoch}`)
+        .then((snap) => {
+          if (!active) return;
+          const list = snap.docs.map((d) => ({ ...(d.data() as BloodRequest), id: d.id }));
+          list.sort((a, b) => (b.postedAt || '').localeCompare(a.postedAt || ''));
+          setFirestoreBlood(list);
+          cacheService.setModuleData('blood_requests', list);
+          recordModuleOk('blood_requests', 'রক্তদান আবেদন', t0);
+        })
+        .catch((error) => {
+          if (!active) return;
+          const cat = classifyErrorCategory(error);
+          if (
+            (isOfflineOrUnreachable || cat === 'offline') &&
+            cat !== 'permission' &&
+            cat !== 'auth_expired' &&
+            cat !== 'quota_exceeded'
+          ) {
+            const offline = cacheService.getOfflineFallbackData<BloodRequest[]>('blood_requests');
+            if (offline) {
+              setFirestoreBlood(offline.data);
+              setModOffline('blood_requests', true);
+              setModLoading('blood_requests', false);
+              clearModuleError('blood_requests');
+              return;
+            }
+          }
+          recordModuleErr('blood_requests', 'রক্তদান আবেদন', error, t0);
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
     setModLoading('blood_requests', firestoreBlood === null);
 
     let publicBloodList: BloodRequest[] = [];
@@ -1405,6 +1469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return () => {
+      active = false;
       releasePublic();
       unsubBloodPublic();
       if (releaseOwn) releaseOwn();
@@ -1414,8 +1479,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     needBlood,
     canCoordBlood,
     activeUid,
+    location.pathname,
     retryEpoch,
     isOfflineOrUnreachable,
+    clearModuleError,
     recordModuleOk,
     recordModuleErr,
     setModLoading,
@@ -2179,7 +2246,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (prelimIsAdmin && needUsers) {
       const isOverview = location.pathname === '/admin' || location.pathname === '/admin/';
-      fetchCollectionCountSafe(collection(db, 'users'), `count:users:${retryEpoch}`).then((count) => {
+      fetchCollectionCountSafe(collection(db, 'users'), `count:users:${retryEpoch}`, {
+        cacheKey: 'registered_users_count',
+        ttlMs: 300_000,
+      }).then((count) => {
         if (count !== null) setCountsSummary((prev) => ({ ...prev, registeredUsersCount: count }));
       });
       unsubs.push(
@@ -2210,7 +2280,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (prelimIsAdmin && needAuditLogs) {
       const isOverview = location.pathname === '/admin' || location.pathname === '/admin/';
-      fetchCollectionCountSafe(collection(db, 'audit_logs'), `count:audit_logs:${retryEpoch}`).then((count) => {
+      fetchCollectionCountSafe(collection(db, 'audit_logs'), `count:audit_logs:${retryEpoch}`, {
+        cacheKey: 'audit_logs_count',
+        ttlMs: 300_000,
+      }).then((count) => {
         if (count !== null) setCountsSummary((prev) => ({ ...prev, auditLogsCount: count }));
       });
       if (isOverview) {

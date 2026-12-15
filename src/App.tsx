@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { RouteFallbackSkeleton } from './components/SkeletonCard';
+import { SeoHead } from './components/SeoHead';
 import { useApp } from './contexts/AppContext';
 import { MainLayout } from './layouts/MainLayout';
 import { HomePage } from './pages/public/HomePage';
@@ -223,6 +224,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <SeoHead />
       <Suspense fallback={<RouteFallbackSkeleton />}>
         <Routes>
           {/* Public, Auth & Member Routes with MainLayout */}

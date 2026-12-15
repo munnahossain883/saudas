@@ -12,7 +12,12 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { signInWithEmail, signInWithGoogle } from '../../services/authService';
+import {
+  AccountExistsWithDifferentCredentialError,
+  getPendingLinkEmail,
+  signInWithEmail,
+  signInWithGoogle,
+} from '../../services/authService';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -25,7 +30,7 @@ export const LoginPage: React.FC = () => {
   } = useApp();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getPendingLinkEmail() || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
@@ -47,9 +52,13 @@ export const LoginPage: React.FC = () => {
     setErrorMsg('');
     setLoadingGoogle(true);
     try {
-      await signInWithGoogle();
+      const user = await signInWithGoogle();
+      if (!user) return;
       addToast({ type: 'success', title: 'Google সাইন-ইন সফল হয়েছে' });
     } catch (err) {
+      if (err instanceof AccountExistsWithDifferentCredentialError && err.email) {
+        setEmail(err.email);
+      }
       const msg = err instanceof Error ? err.message : 'Google সাইন-ইন ব্যর্থ হয়েছে।';
       setErrorMsg(msg);
       addToast({ type: 'error', title: 'সাইন-ইন ব্যর্থ', message: msg });
@@ -72,8 +81,22 @@ export const LoginPage: React.FC = () => {
     }
     setLoadingEmail(true);
     try {
-      await signInWithEmail(trimmedEmail, password);
-      addToast({ type: 'success', title: 'সফলভাবে সাইন-ইন সম্পন্ন হয়েছে' });
+      const res = await signInWithEmail(trimmedEmail, password);
+      if (res.linkedGoogle) {
+        addToast({
+          type: 'success',
+          title: 'Google ও ইমেইল অ্যাকাউন্ট সংযুক্ত হয়েছে',
+          message: 'এখন থেকে আপনি ইমেইল অথবা Google উভয় মাধ্যমেই লগইন করতে পারবেন।',
+        });
+      } else if (res.needsEmailVerificationForLink) {
+        addToast({
+          type: 'info',
+          title: 'ইমেইল ভেরিফিকেশন প্রয়োজন',
+          message: 'Google অ্যাকাউন্ট সংযুক্ত করার আগে অনুগ্রহ করে আপনার ইমেইল ভেরিফাই করুন।',
+        });
+      } else {
+        addToast({ type: 'success', title: 'সফলভাবে সাইন-ইন সম্পন্ন হয়েছে' });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'ইমেইল সাইন-ইন ব্যর্থ হয়েছে।';
       setErrorMsg(msg);

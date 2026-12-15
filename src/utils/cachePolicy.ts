@@ -591,6 +591,7 @@ export function getRequiredModulesForRoute(
       mods.add('members');
       mods.add('donations');
       mods.add('expenses');
+      mods.add('events');
       mods.add('blood_requests');
       mods.add('assistance_applications');
       mods.add('users');

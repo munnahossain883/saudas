@@ -67,9 +67,9 @@ import { handleFirestoreError, OperationType } from '../utils/firestoreErrors';
 import {
   buildAssistanceApplicationIdCode,
   buildBloodRequestIdCode,
-  buildGoogleSignupAdminNotification,
-  buildGoogleUserCreatePayload,
-  buildGoogleUserReloginPatch,
+  buildRegisteredUserCreatePayload,
+  buildRegisteredUserReloginPatch,
+  buildUserSignupAdminNotification,
   buildIdCardNumber,
   DEFAULT_BANNER_DURATION_SECONDS,
   detectMemberStatusInconsistencies,
@@ -84,9 +84,9 @@ import {
   getStatusLabelBn,
   isAdminRole,
   isForbiddenBase64MediaUrl,
-  isGoogleAuthUser,
   isSafeBannerDestinationUrl,
   normalizeGalleryItem,
+  resolveAuthProviderId,
   resolveIdCardVerificationValidityStatus,
   validateHttpsSocialUrl,
 } from '../utils/logic';
@@ -901,6 +901,7 @@ export async function createBloodRequestDoc(
       contactPhone: clamp(data.contactPhone, 30),
       urgency: data.urgency,
       reason: clamp(data.reason || '', 500),
+      ...(data.documentUrl ? { documentUrl: clamp(data.documentUrl, 150000) } : {}),
       status: nextStatus,
       adminRemarks: clamp(data.adminRemarks || '', 500),
       statusHistory: initialHistory,
@@ -1819,16 +1820,13 @@ export async function createNotificationDoc(
 }
 
 /**
- * Google Sign-Up User Tracking & Deduplicated First-Time Admin Notification.
- * NEVER auto-grants member or admin roles on Google Sign-In.
+ * Unified Registered User Tracking & Deduplicated First-Time Admin Notification.
+ * Works for BOTH Google and Email/Password users; NEVER stores passwords or auto-grants member/admin roles.
  */
-export async function trackGoogleUserSignUp(
+export async function ensureRegisteredUserAccountDoc(
   user: User
 ): Promise<{ isNewUser: boolean; autoLinkedMemberId?: string }> {
   if (!user?.uid) return { isNewUser: false };
-  if (!isGoogleAuthUser(user.providerData, user.providerId)) {
-    return { isNewUser: false };
-  }
 
   const userRef = doc(db, 'users', user.uid);
   const nowIso = new Date().toISOString();
@@ -1838,7 +1836,7 @@ export async function trackGoogleUserSignUp(
     const existingSnap = await withRetry(() => getDoc(userRef));
     if (!existingSnap.exists()) {
       isNewUser = true;
-      const payload = buildGoogleUserCreatePayload(user, nowIso);
+      const payload = buildRegisteredUserCreatePayload(user, nowIso);
       await setDoc(userRef, {
         ...payload,
         createdAt: serverTimestamp(),
@@ -1851,12 +1849,13 @@ export async function trackGoogleUserSignUp(
       try {
         const existingNotif = await getDoc(notifRef).catch(() => null);
         if (!existingNotif || !existingNotif.exists()) {
-          const notifPayload = buildGoogleSignupAdminNotification({
+          const notifPayload = buildUserSignupAdminNotification({
             uid: payload.uid,
             displayName: payload.displayName,
             email: payload.email,
             photoURL: payload.photoURL,
             registeredAt: payload.registeredAt,
+            providerId: resolveAuthProviderId(user.providerData, user.providerId),
           });
           await setDoc(notifRef, {
             ...notifPayload,
@@ -1866,11 +1865,11 @@ export async function trackGoogleUserSignUp(
           });
         }
       } catch (notifErr) {
-        console.warn('Google sign-up admin notification skipped/deduplicated:', notifErr);
+        console.warn('User sign-up admin notification skipped/deduplicated:', notifErr);
       }
     } else {
-      // Returning Google user: sync profile & lastLoginAt WITHOUT touching role or membershipStatus
-      const patch = buildGoogleUserReloginPatch(user, nowIso);
+      // Returning user: sync profile & lastLoginAt WITHOUT touching role or membershipStatus
+      const patch = buildRegisteredUserReloginPatch(user, nowIso);
       await updateDoc(userRef, {
         ...patch,
         updatedAt: serverTimestamp(),
@@ -1978,6 +1977,8 @@ export async function trackGoogleUserSignUp(
     handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
   }
 }
+
+export const trackGoogleUserSignUp = ensureRegisteredUserAccountDoc;
 
 export async function syncOwnUserMembershipPending(uid: string): Promise<void> {
   if (!uid) return;

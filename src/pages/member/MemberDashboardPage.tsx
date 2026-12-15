@@ -16,6 +16,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MailCheck,
   MessageSquare,
   Printer,
   QrCode,
@@ -35,7 +36,11 @@ import {
   PrintableMemberCardModal,
 } from '../../components/PrintableMemberCardModal';
 import { useApp } from '../../contexts/AppContext';
-import { logoutCurrentUser, requestPasswordReset } from '../../services/authService';
+import {
+  logoutCurrentUser,
+  requestPasswordReset,
+  resendVerificationEmail,
+} from '../../services/authService';
 import { updateBloodRequestStatusDoc } from '../../services/firestoreService';
 import { BloodRequest, DonationRecord } from '../../types';
 import {
@@ -81,6 +86,7 @@ export const MemberDashboardPage: React.FC = () => {
   const [cancelConfirmReq, setCancelConfirmReq] = useState<BloodRequest | null>(null);
   const [updatingBloodReqId, setUpdatingBloodReqId] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
 
   const openIdCardWithAction = (action: IdCardInitialAction) => {
     setCardInitialAction(action);
@@ -201,6 +207,26 @@ export const MemberDashboardPage: React.FC = () => {
       });
     } finally {
       setSendingReset(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setResendingVerification(true);
+    try {
+      await resendVerificationEmail(firebaseUser);
+      addToast({
+        type: 'success',
+        title: 'ভেরিফিকেশন ইমেইল পাঠানো হয়েছে',
+        message: 'আপনার ইমেইলের ইনবক্স বা স্প্যাম ফোল্ডার যাচাই করে লিংকে ক্লিক করুন।',
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'ভেরিফিকেশন ইমেইল পাঠানো যায়নি',
+        message: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setResendingVerification(false);
     }
   };
 
@@ -345,6 +371,31 @@ export const MemberDashboardPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Email Verification Alert Banner for Unverified Email/Password Users */}
+      {firebaseUser.email &&
+        !firebaseUser.emailVerified &&
+        firebaseUser.providerData.some((p) => p.providerId === 'password') && (
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-blue-950">
+              <MailCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">ইমেইল ভেরিফিকেশন সম্পন্ন করুন ({firebaseUser.email})</p>
+                <p className="text-blue-800 mt-0.5">
+                  অ্যাকাউন্টের নিরাপত্তা নিশ্চিত করতে আপনার ইমেইলে পাঠানো ভেরিফিকেশন লিংকে ক্লিক করুন।
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={resendingVerification}
+              onClick={handleResendVerification}
+              className="px-3.5 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 disabled:opacity-60 text-white text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer transition"
+            >
+              {resendingVerification ? 'পাঠানো হচ্ছে...' : 'ভেরিফিকেশন ইমেইল পুনরায় পাঠান'}
+            </button>
+          </div>
+        )}
 
       {/* 7-Item Essential Member Navigation Strip */}
       <nav

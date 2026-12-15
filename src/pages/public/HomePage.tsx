@@ -4,9 +4,11 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  Compass,
   Droplet,
   HandHeart,
   Heart,
+  Info,
   MapPin,
   Phone,
   ShieldCheck,
@@ -166,21 +168,21 @@ export const HomePage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   to="/donate"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold shadow-sm transition"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold shadow-sm transition whitespace-nowrap shrink-0"
                 >
                   <Heart className="w-4 h-4" />
                   <span>অনুদান করুন</span>
                 </Link>
                 <Link
                   to="/register"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition whitespace-nowrap shrink-0"
                 >
                   <Users className="w-4 h-4 text-emerald-400" />
                   <span>সদস্য হতে আবেদন করুন</span>
                 </Link>
                 <Link
                   to="/blood"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-bold transition"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-bold transition whitespace-nowrap shrink-0"
                 >
                   <Droplet className="w-4 h-4" />
                   <span>রক্তদান পোর্টাল</span>
@@ -267,6 +269,59 @@ export const HomePage: React.FC = () => {
             </section>
           )
         )}
+
+        {/* About & Mission Summary Section */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700">
+                  <Info className="w-4 h-4" />
+                  <span>সংস্থা পরিচিতি</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
+                  মানবতার সেবায় প্রতিশ্রুতিবদ্ধ স্বেচ্ছাসেবী প্ল্যাটফর্ম
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  সামাজিক উন্নয়ন দাতব্য সংস্থা – সাউদাস (SAUDAS) সমাজের সুবিধাবঞ্চিত মানুষের চিকিৎসা, জরুরি রক্তদান, দুর্যোগকালীন খাদ্য সহায়তা ও শিক্ষাবিস্তারে স্বচ্ছতার সাথে কাজ করে যাচ্ছে।
+                </p>
+              </div>
+              <div>
+                <Link
+                  to="/about"
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:text-emerald-800 whitespace-nowrap"
+                >
+                  <span>আমাদের সম্পর্কে বিস্তারিত জানুন</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-2 text-xs font-bold text-blue-700">
+                  <Compass className="w-4 h-4" />
+                  <span>লক্ষ্য ও উদ্দেশ্য</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
+                  স্বচ্ছ ও জবাবদিহিতামূলক মানবকল্যাণ নিশ্চিত করা
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  প্রতিটি অনুদান ও সহায়তা আবেদনের সঠিক যাচাই, দ্রুত রক্তদাতা সমন্বয় এবং শিক্ষাবঞ্চিত শিক্ষার্থীদের পাশে দাঁড়িয়ে একটি সহমর্মী ও স্বনির্ভর সমাজ গঠন করাই আমাদের মূল লক্ষ্য।
+                </p>
+              </div>
+              <div>
+                <Link
+                  to="/mission"
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:text-blue-800 whitespace-nowrap"
+                >
+                  <span>লক্ষ্য ও উদ্দেশ্য পড়ুন</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* Core Programs Overview */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
@@ -576,13 +631,19 @@ export const HomePage: React.FC = () => {
           <div className="flex flex-wrap gap-3 shrink-0">
             <Link
               to="/assistance"
-              className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition"
+              className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               সহায়তার আবেদন করুন
             </Link>
             <Link
+              to="/submit-blood-request"
+              className="px-5 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold transition whitespace-nowrap shrink-0"
+            >
+              রক্তের অনুরোধ করুন
+            </Link>
+            <Link
               to="/donate"
-              className="px-5 py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-sm font-bold transition"
+              className="px-5 py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               তহবিলে অনুদান দিন
             </Link>

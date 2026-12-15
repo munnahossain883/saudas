@@ -62,6 +62,7 @@ export const DonatePage: React.FC = () => {
   const handleQuickSignIn = async () => {
     try {
       const user = await signInWithGoogle();
+      if (!user) return;
       if (!donorName && user.displayName) setDonorName(user.displayName);
       addToast({ type: 'success', title: 'সাইন-ইন সম্পন্ন হয়েছে', message: 'এখন আপনি নিরাপদে অনুদানের তথ্য জমা দিতে পারবেন।' });
     } catch (err) {
