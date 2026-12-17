@@ -8,13 +8,13 @@ import {
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
-import { FirebaseStorage, getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { logStartupDiagnostic } from '../utils/diagnostics';
 import {
   BackendErrorCategory,
   classifyErrorCategory,
   computeRetryDelayMs,
+  resolveR2WorkerBaseUrl,
   shouldRetryBackendRequest,
 } from '../utils/logic';
 
@@ -23,6 +23,9 @@ export interface FirebaseInitStatus {
   error?: string;
   projectId: string;
   databaseId: string;
+  mediaProvider: 'cloudflare_r2';
+  mediaWorkerUrl: string;
+  mediaWorkerConfigured: boolean;
 }
 
 export interface BackendHealthResult {
@@ -40,10 +43,15 @@ const hasValidConfig = Boolean(
     firebaseConfig?.appId
 );
 
+const configuredWorkerUrl = resolveR2WorkerBaseUrl(
+  typeof import.meta !== 'undefined'
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_R2_WORKER_URL
+    : ''
+);
+
 let app: FirebaseApp;
 let dbInstance: Firestore;
 let authInstance: Auth;
-let storageInstance: FirebaseStorage;
 let initStatus: FirebaseInitStatus;
 
 try {
@@ -66,15 +74,19 @@ try {
   } catch {
     // Ignore read-only languageCode environments
   }
-  storageInstance = getStorage(app);
   initStatus = {
     initialized: true,
     projectId: firebaseConfig.projectId,
     databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
+    mediaProvider: 'cloudflare_r2',
+    mediaWorkerUrl: configuredWorkerUrl,
+    mediaWorkerConfigured: Boolean(configuredWorkerUrl),
   };
-  logStartupDiagnostic('backend_init', 'Firebase client initialized successfully', {
+  logStartupDiagnostic('backend_init', 'Firebase Auth & Firestore initialized successfully', {
     projectId: initStatus.projectId,
     databaseId: initStatus.databaseId,
+    mediaProvider: initStatus.mediaProvider,
+    mediaWorkerConfigured: initStatus.mediaWorkerConfigured,
   });
 } catch (error) {
   const message = error instanceof Error ? error.message : 'ফায়ারবেস ইনিশিয়ালাইজেশন ব্যর্থ হয়েছে।';
@@ -83,6 +95,9 @@ try {
     error: message,
     projectId: firebaseConfig?.projectId || '',
     databaseId: firebaseConfig?.firestoreDatabaseId || '',
+    mediaProvider: 'cloudflare_r2',
+    mediaWorkerUrl: configuredWorkerUrl,
+    mediaWorkerConfigured: Boolean(configuredWorkerUrl),
   };
   logStartupDiagnostic('startup_exception', 'Firebase initialization failed', { message });
   app = initializeApp({
@@ -93,12 +108,10 @@ try {
   });
   dbInstance = getFirestore(app);
   authInstance = getAuth(app);
-  storageInstance = getStorage(app);
 }
 
 export const db = dbInstance;
 export const auth = authInstance;
-export const storage = storageInstance;
 export const firebaseInitStatus = initStatus;
 
 export const googleProvider = new GoogleAuthProvider();

@@ -302,4 +302,51 @@ test('Firestore Rules - Dirty Dozen Invariants Verification', () => {
     rulesContent,
     /match \/member_id_cards\/\{cardId\}[\s\S]*affectedKeys\(\)\.hasOnly\([\s\S]*'photoThumbUrl'[\s\S]*'photoUpdatedAt'/
   );
+
+  // #34 OrganizationSetting logoStoragePath allowlist & Storage rules verification
+  assert.match(
+    rulesContent,
+    /function isValidOrganizationSetting\(data\)[\s\S]*'logoStoragePath'[\s\S]*data\.logoStoragePath is string && data\.logoStoragePath\.size\(\) <= 300/
+  );
+  // #35 OrganizationSetting logoFileType & logoSizeBytes allowlist for Cloudflare R2 metadata
+  assert.match(
+    rulesContent,
+    /function isValidOrganizationSetting\(data\)[\s\S]*'logoFileType'[\s\S]*data\.logoFileType is string && data\.logoFileType\.size\(\) <= 60[\s\S]*'logoSizeBytes'[\s\S]*data\.logoSizeBytes is number/
+  );
+  assert.ok(
+    blueprint.firestore['organization_settings/{docId}'] ||
+      blueprint.firestore['/organization_settings/{docId}'],
+    'Missing OrganizationSetting blueprint path'
+  );
 });
+
+test('Cloudflare R2 Migration Security - Zero Firebase Storage SDK Imports & Worker RBAC Present', () => {
+  const firebaseLib = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/firebase.ts'), 'utf8');
+  const storageService = fs.readFileSync(path.resolve(process.cwd(), 'src/services/storageService.ts'), 'utf8');
+  const storageAdapter = fs.readFileSync(path.resolve(process.cwd(), 'src/services/storageAdapter.ts'), 'utf8');
+
+  assert.ok(!firebaseLib.includes('firebase/storage'), 'src/lib/firebase.ts must not import firebase/storage');
+  assert.ok(!storageService.includes('firebase/storage'), 'src/services/storageService.ts must not import firebase/storage');
+  assert.ok(storageAdapter.includes('Authorization: `Bearer ${idToken}`') || storageAdapter.includes("'Authorization', `Bearer ${idToken}`"));
+
+  // Ensure no R2 secrets leak anywhere in frontend src/
+  const allClientCode = `${firebaseLib}\n${storageService}\n${storageAdapter}`;
+  assert.ok(!/R2_SECRET_ACCESS_KEY|CLOUDFLARE_API_TOKEN|R2_ACCESS_KEY_ID/i.test(allClientCode));
+
+  // Verify standalone Cloudflare Worker files & RBAC/usage guard modules exist
+  const workerIndex = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare-worker/src/index.ts'), 'utf8');
+  const workerAuth = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare-worker/src/firebaseAuth.ts'), 'utf8');
+  const workerRbac = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare-worker/src/rbac.ts'), 'utf8');
+  const workerUsage = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare-worker/src/usageGuard.ts'), 'utf8');
+  const wranglerToml = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare-worker/wrangler.toml'), 'utf8');
+
+  assert.match(workerIndex, /verifyFirebaseIdToken/);
+  assert.match(workerIndex, /authorizeAdminForFolder/);
+  assert.match(workerIndex, /r2\/free-tier-limit-reached/);
+  assert.match(workerAuth, /securetoken@system\.gserviceaccount\.com/);
+  assert.match(workerRbac, /bootstrapSuperAdminEmail/);
+  assert.match(workerUsage, /_system\/r2_usage_ledger\.json/);
+  assert.match(wranglerToml, /bucket_name = "saudas-media-prod"/);
+  assert.match(wranglerToml, /BOOTSTRAP_SUPER_ADMIN_EMAIL = "munnahossain883@gmail\.com"/);
+});
+

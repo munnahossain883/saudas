@@ -740,6 +740,9 @@ export interface SiteContactSettings {
   headerNoticeText: string;
   logoUrl?: string;
   logoUpdatedAt?: string;
+  logoStoragePath?: string;
+  logoFileType?: string;
+  logoSizeBytes?: number;
   facebookUrl?: string;
   youtubeUrl?: string;
 }

@@ -3830,3 +3830,147 @@ test('PASSWORD RESET ACTION PARAMS, SETTINGS & OPEN-REDIRECT GUARD: Validates co
   assert.equal(evaluatePasswordStrength('Saudas@2026!').score, 4);
 });
 
+import {
+  isValidCloudflareR2MediaKey,
+  MAX_LOGO_UPLOAD_BYTES,
+  normalizeStorageBucketName,
+  parseStorageUploadErrorDetails,
+  resolveR2WorkerBaseUrl,
+} from './logic';
+import { resolveSiteFaviconHref } from './seo';
+
+test('STORAGE UPLOAD ERROR DIAGNOSTICS: Detects 404 bucket-not-found, R2 free-tier limits, auth, offline & CORS without masking root causes', () => {
+  assert.equal(MAX_LOGO_UPLOAD_BYTES, 5 * 1024 * 1024);
+  assert.equal(
+    normalizeStorageBucketName('gs://graphite-aquifer-b5v9p.firebasestorage.app/'),
+    'graphite-aquifer-b5v9p.firebasestorage.app'
+  );
+
+  // 1. Firebase Storage SDK HTTP 404 serverResponse (even when outer code is storage/unknown)
+  const bucketMissingFromServerResp = parseStorageUploadErrorDetails({
+    code: 'storage/unknown',
+    message: 'Firebase Storage: An unknown error occurred, please check the error payload for server response.',
+    customData: {
+      serverResponse: '{\n  "error": {\n    "code": 404,\n    "message": "Not Found."\n  }\n}',
+    },
+  });
+  assert.equal(bucketMissingFromServerResp.cause, 'bucket_not_found');
+  assert.equal(bucketMissingFromServerResp.code, 'storage/bucket-not-found');
+  assert.ok(bucketMissingFromServerResp.userMessageBn.includes('404 Bucket Not Found'));
+  assert.ok(bucketMissingFromServerResp.userMessageBn.includes('Storage → Get started'));
+
+  // 1b. Firebase Storage SDK with numeric HTTP status 404 even when serverResponse is suppressed
+  const bucketMissingFromStatusOnly = parseStorageUploadErrorDetails({
+    code: 'storage/unknown',
+    status: 404,
+    message: 'Firebase Storage: An unknown error occurred.',
+  });
+  assert.equal(bucketMissingFromStatusOnly.cause, 'bucket_not_found');
+  assert.equal(bucketMissingFromStatusOnly.code, 'storage/bucket-not-found');
+
+  // 2. Explicit bucket-not-found code or Cloud Storage API message
+  const explicitBucketNotFound = parseStorageUploadErrorDetails({
+    code: 'storage/bucket-not-found',
+    message: 'The specified bucket does not exist.',
+  });
+  assert.equal(explicitBucketNotFound.cause, 'bucket_not_found');
+  assert.equal(explicitBucketNotFound.code, 'storage/bucket-not-found');
+  assert.ok(
+    getUploadOrWriteErrorMessage({ code: 'storage/bucket-not-found' }, 'upload').includes('404 Bucket Not Found')
+  );
+
+  // 3. Unauthorized (Storage Rules / R2 Worker RBAC rejected write)
+  const unauthorized = parseStorageUploadErrorDetails({
+    code: 'storage/unauthorized',
+    message: 'User does not have permission to access object.',
+  });
+  assert.equal(unauthorized.cause, 'unauthorized');
+  assert.equal(unauthorized.code, 'storage/unauthorized');
+  assert.ok(unauthorized.userMessageBn.includes('Storage Rules'));
+
+  const r2Unauthz = parseStorageUploadErrorDetails({
+    code: 'r2/unauthorized',
+    status: 403,
+    message: 'শুধুমাত্র সুপার এডমিন লোগো আপলোড করতে পারবেন।',
+  });
+  assert.equal(r2Unauthz.cause, 'unauthorized');
+  assert.equal(r2Unauthz.category, 'permission');
+
+  // 4. Unauthenticated session & R2 Token Expired
+  const unauth = parseStorageUploadErrorDetails({ code: 'storage/unauthenticated' });
+  assert.equal(unauth.cause, 'unauthenticated');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/unauthenticated', status: 401 }).cause, 'unauthenticated');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/token-expired', status: 401 }).cause, 'unauthenticated');
+
+  // 5. Cloudflare R2 Free-Tier Limit, Unconfigured, Invalid File, Forbidden Origin & Network
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/free-tier-limit-reached', status: 429 }).cause, 'quota_exceeded');
+  assert.equal(parseStorageUploadErrorDetails({ status: 429 }).cause, 'quota_exceeded');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/unconfigured' }).cause, 'unconfigured');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/file-too-large', status: 413 }).cause, 'invalid_file');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/forbidden-origin', status: 403 }).cause, 'unauthorized');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/worker-unreachable' }).cause, 'cors_or_network');
+
+  // 6. Offline & Cancelled & Timeout & CORS
+  assert.equal(parseStorageUploadErrorDetails(new Error('anything'), false).cause, 'offline');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'r2/canceled' }).cause, 'cancelled');
+  assert.equal(parseStorageUploadErrorDetails({ code: 'storage/retry-limit-exceeded' }).cause, 'timeout');
+  assert.equal(
+    parseStorageUploadErrorDetails({ code: 'storage/unknown', message: 'Network Error CORS preflight failed' }).cause,
+    'cors_or_network'
+  );
+  assert.equal(parseStorageUploadErrorDetails({ code: 'storage/unconfigured' }).cause, 'unconfigured');
+
+  // 7. R2 Worker URL & Key allowlist helpers
+  assert.equal(
+    resolveR2WorkerBaseUrl('https://saudas-media-worker.example.workers.dev/'),
+    'https://saudas-media-worker.example.workers.dev'
+  );
+  assert.equal(resolveR2WorkerBaseUrl('http://localhost:8787/'), 'http://localhost:8787');
+  assert.equal(resolveR2WorkerBaseUrl('http://evil.example.com'), '');
+  assert.equal(resolveR2WorkerBaseUrl('javascript:alert(1)'), '');
+
+  assert.equal(isValidCloudflareR2MediaKey('logos/1700000000_abcd_logo.png'), true);
+  assert.equal(isValidCloudflareR2MediaKey('/profiles/user1_photo.webp'), true);
+  assert.equal(isValidCloudflareR2MediaKey('_system/r2_usage_ledger.json'), false);
+  assert.equal(isValidCloudflareR2MediaKey('../secret/key.png'), false);
+  assert.equal(isValidCloudflareR2MediaKey('unknown/file.png'), false);
+});
+
+test('DYNAMIC LOGO FAVICON & JSON-LD SYNC: Syncs updated Storage logoUrl + logoUpdatedAt and falls back cleanly on blank/blob URLs', () => {
+  const defaultFavicon = resolveSiteFaviconHref({});
+  assert.equal(defaultFavicon.isCustom, false);
+  assert.equal(defaultFavicon.faviconHref, '/icon.svg');
+  assert.equal(defaultFavicon.appleTouchIconHref, '/apple-touch-icon.png');
+
+  // Temporary blob URLs never leak to favicon or JSON-LD
+  const blobFavicon = resolveSiteFaviconHref({
+    logoUrl: 'blob:http://localhost:3000/1234-5678',
+    logoUpdatedAt: '2026-12-16T20:00:00.000Z',
+  });
+  assert.equal(blobFavicon.isCustom, false);
+  assert.equal(blobFavicon.faviconHref, '/icon.svg');
+
+  // Remote Storage URL gets versioned cache-buster
+  const remoteLogoUrl =
+    'https://firebasestorage.googleapis.com/v0/b/graphite-aquifer-b5v9p.firebasestorage.app/o/logos%2Flogo.webp?alt=media&token=abc';
+  const customFavicon = resolveSiteFaviconHref({
+    logoUrl: remoteLogoUrl,
+    logoUpdatedAt: '2026-12-16T20:10:00.000Z',
+  });
+  assert.equal(customFavicon.isCustom, true);
+  assert.ok(customFavicon.faviconHref.startsWith(remoteLogoUrl));
+  assert.ok(customFavicon.faviconHref.includes('v='));
+  assert.equal(customFavicon.appleTouchIconHref, customFavicon.faviconHref);
+
+  const jsonLdWithLogo = buildOrganizationJsonLd({
+    origin: 'https://saudas.online',
+    logoUrl: remoteLogoUrl,
+    logoUpdatedAt: '2026-12-16T20:10:00.000Z',
+  });
+  assert.equal(jsonLdWithLogo.logo, customFavicon.faviconHref);
+
+  const jsonLdDefault = buildOrganizationJsonLd({ origin: 'https://saudas.online' });
+  assert.equal(jsonLdDefault.logo, 'https://saudas.online/icon.svg');
+});
+
+

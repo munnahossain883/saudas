@@ -10,9 +10,9 @@ import {
   Lock,
   LogIn,
   Mail,
-  ShieldCheck,
   UserPlus,
 } from 'lucide-react';
+import { OrgLogo } from '../../components/OrgLogo';
 import { useApp } from '../../contexts/AppContext';
 import {
   AccountExistsWithDifferentCredentialError,
@@ -34,6 +34,7 @@ export const LoginPage: React.FC = () => {
     firebaseUser,
     isAdmin,
     isApprovedMember,
+    contactSettings,
     addToast,
   } = useApp();
   const navigate = useNavigate();
@@ -152,10 +153,13 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-6 sm:py-12">
       <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 shadow-xs space-y-5 sm:space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 mx-auto flex items-center justify-center">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
+        <div className="text-center space-y-2.5">
+          <OrgLogo
+            logoUrl={contactSettings.logoUrl}
+            logoUpdatedAt={contactSettings.logoUpdatedAt}
+            alt="সাউদাস লোগো"
+            className="w-14 h-14 rounded-2xl object-cover border border-emerald-100 bg-white shadow-xs mx-auto"
+          />
           <h1 className="text-2xl font-bold text-slate-900">সাউদাস পোর্টালে লগইন করুন</h1>
           <p className="text-sm text-slate-600">
             সদস্য ড্যাশবোর্ড, মেসেঞ্জার, ডিজিটাল আইডি কার্ড ও প্রশাসনিক প্যানেল ব্যবহার করতে সাইন-ইন করুন।

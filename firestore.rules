@@ -909,7 +909,7 @@ service cloud.firestore {
 
     function isValidOrganizationSetting(data) {
       return data.keys().hasAll(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email']) &&
-        data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'logoUpdatedAt', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['orgNameBn', 'orgNameEn', 'centralOfficeAddress', 'hotlineNumber', 'email', 'headerNoticeText', 'logoUrl', 'logoStoragePath', 'logoFileType', 'logoSizeBytes', 'logoUpdatedAt', 'facebookUrl', 'youtubeUrl', 'updatedAt']) &&
         data.orgNameBn is string && data.orgNameBn.size() >= 2 && data.orgNameBn.size() <= 200 &&
         data.orgNameEn is string && data.orgNameEn.size() >= 2 && data.orgNameEn.size() <= 200 &&
         data.centralOfficeAddress is string && data.centralOfficeAddress.size() >= 2 && data.centralOfficeAddress.size() <= 300 &&
@@ -917,6 +917,9 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
         (!('headerNoticeText' in data) || (data.headerNoticeText is string && data.headerNoticeText.size() <= 300)) &&
         (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 150000)) &&
+        (!('logoStoragePath' in data) || (data.logoStoragePath is string && data.logoStoragePath.size() <= 300)) &&
+        (!('logoFileType' in data) || (data.logoFileType is string && data.logoFileType.size() <= 60)) &&
+        (!('logoSizeBytes' in data) || (data.logoSizeBytes is number && data.logoSizeBytes >= 0 && data.logoSizeBytes <= 26214400)) &&
         (!('logoUpdatedAt' in data) || (data.logoUpdatedAt is string && data.logoUpdatedAt.size() <= 60)) &&
         (!('facebookUrl' in data) || isValidHttpsOrEmptyUrl(data.facebookUrl)) &&
         (!('youtubeUrl' in data) || isValidHttpsOrEmptyUrl(data.youtubeUrl));

@@ -1,4 +1,4 @@
-import { getSafeFooterSocialLinks } from './logic';
+import { getSafeFooterSocialLinks, resolveOrganizationLogoAsset } from './logic';
 
 export const SAUDAS_SITE_ORIGIN = 'https://saudas.ai.studio';
 export const SAUDAS_SITE_NAME = 'সামাজিক উন্নয়ন দাতব্য সংস্থা – সাউদাস (SAUDAS)';
@@ -227,6 +227,17 @@ export function resolveRouteSeoMetadata(pathname: string): RouteSeoMetadata {
   };
 }
 
+export function resolveSiteFaviconHref(
+  settings?: { logoUrl?: string | null; logoUpdatedAt?: string | null } | null
+): { faviconHref: string; appleTouchIconHref: string; isCustom: boolean } {
+  const asset = resolveOrganizationLogoAsset(settings, '/icon.svg');
+  return {
+    faviconHref: asset.primarySrc,
+    appleTouchIconHref: asset.isCustom ? asset.primarySrc : '/apple-touch-icon.png',
+    isCustom: asset.isCustom,
+  };
+}
+
 export function buildOrganizationJsonLd(params: {
   origin: string;
   hotlineNumber?: string;
@@ -234,6 +245,8 @@ export function buildOrganizationJsonLd(params: {
   address?: string;
   facebookUrl?: string;
   youtubeUrl?: string;
+  logoUrl?: string;
+  logoUpdatedAt?: string;
 }): Record<string, unknown> {
   const safeOrigin = (params.origin || SAUDAS_SITE_ORIGIN).replace(/\/+$/, '');
   const socialLinks = getSafeFooterSocialLinks({
@@ -243,6 +256,13 @@ export function buildOrganizationJsonLd(params: {
   const sameAs = [socialLinks.facebookUrl, socialLinks.youtubeUrl].filter(
     (u): u is string => Boolean(u)
   );
+  const logoAsset = resolveOrganizationLogoAsset(
+    { logoUrl: params.logoUrl, logoUpdatedAt: params.logoUpdatedAt },
+    `${safeOrigin}/icon.svg`
+  );
+  const resolvedLogoUrl = logoAsset.primarySrc.startsWith('/')
+    ? `${safeOrigin}${logoAsset.primarySrc}`
+    : logoAsset.primarySrc;
 
   return {
     '@context': 'https://schema.org',
@@ -250,7 +270,7 @@ export function buildOrganizationJsonLd(params: {
     name: SAUDAS_SITE_NAME,
     alternateName: 'SAUDAS',
     url: safeOrigin,
-    logo: `${safeOrigin}/icon.svg`,
+    logo: resolvedLogoUrl,
     description:
       'অলাভজনক সামাজিক উন্নয়ন ও মানবকল্যাণমূলক স্বেচ্ছাসেবী সংস্থা — রক্তদান, চিকিৎসা, খাদ্য ও শিক্ষা সহায়তা কার্যক্রম।',
     ...(params.hotlineNumber ? { telephone: params.hotlineNumber } : {}),

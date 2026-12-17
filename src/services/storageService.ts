@@ -1,5 +1,4 @@
-import { getDownloadURL, ref, uploadBytesResumable, UploadTask } from 'firebase/storage';
-import { auth, storage } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import {
   applyPhotoCacheBuster,
   optimizeImageToBlob,
@@ -7,12 +6,22 @@ import {
 } from '../utils/imageUtils';
 import {
   BackendErrorCategory,
-  classifyErrorCategory,
-  getUploadOrWriteErrorMessage,
   IMAGE_UPLOAD_PRESETS,
   ImageUploadFolder,
   isPersistentRemoteMediaUrl,
+  isValidCloudflareR2MediaKey,
+  MAX_LOGO_UPLOAD_BYTES,
+  parseStorageUploadErrorDetails,
+  StorageErrorCause,
 } from '../utils/logic';
+import {
+  cloudflareR2StorageAdapter,
+  R2AdapterError,
+  R2UsageSnapshot,
+  StorageAdapterHealthResult,
+} from './storageAdapter';
+
+export type { R2UsageSnapshot, StorageAdapterHealthResult };
 
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -21,7 +30,7 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/webp',
 ]);
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8MB raw input cap (optimized via canvas.toBlob before upload)
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8MB default cap
 const IMAGE_INACTIVITY_TIMEOUT_MS = 25_000;
 const VIDEO_INACTIVITY_TIMEOUT_MS = 45_000;
 
@@ -41,17 +50,49 @@ export interface ImageUploadProgress {
   totalBytes?: number;
 }
 
+export interface UploadedImageResult {
+  downloadUrl: string;
+  storagePath: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  usage?: R2UsageSnapshot;
+}
+
+export interface StorageBucketHealthResult {
+  ok: boolean;
+  bucket: string;
+  endpoint?: string;
+  statusCode: number | null;
+  blocked?: boolean;
+  warning?: boolean;
+  maxPercent?: number;
+  cause?: StorageErrorCause;
+  messageBn: string;
+}
+
 export class StorageUploadError extends Error {
   readonly category: BackendErrorCategory;
+  readonly causeKind: StorageErrorCause;
   readonly code: string;
   readonly userMessageBn: string;
+  readonly serverResponse?: string;
 
-  constructor(category: BackendErrorCategory, code: string, userMessageBn: string) {
+  constructor(
+    category: BackendErrorCategory,
+    code: string,
+    userMessageBn: string,
+    causeKind: StorageErrorCause = 'unknown',
+    serverResponse?: string
+  ) {
     super(userMessageBn);
     this.name = 'StorageUploadError';
     this.category = category;
+    this.causeKind = causeKind;
     this.code = code;
     this.userMessageBn = userMessageBn;
+    this.serverResponse = serverResponse;
   }
 }
 
@@ -68,20 +109,45 @@ function toStorageUploadError(error: unknown, isCancelled = false): StorageUploa
   if (isCancelled) {
     return new StorageUploadError(
       'cancelled',
-      'storage/canceled',
-      getUploadOrWriteErrorMessage({ code: 'storage/canceled' }, 'upload', navOnline)
+      'r2/canceled',
+      'আপলোড প্রক্রিয়া বাতিল করা হয়েছে।',
+      'cancelled'
     );
   }
-  const category = classifyErrorCategory(error, { navigatorOnline: navOnline, isConfigured: true });
-  const rawCode =
-    typeof (error as { code?: unknown })?.code === 'string'
-      ? String((error as { code?: string }).code)
-      : `storage/${category}`;
-  const messageBn = getUploadOrWriteErrorMessage(error, 'upload', navOnline);
-  return new StorageUploadError(category, rawCode, messageBn);
+  if (error instanceof R2AdapterError) {
+    const parsed = parseStorageUploadErrorDetails(
+      { code: error.code, status: error.status, message: error.message },
+      navOnline
+    );
+    return new StorageUploadError(
+      parsed.category,
+      parsed.code,
+      parsed.userMessageBn,
+      parsed.cause,
+      parsed.serverResponse
+    );
+  }
+  const parsed = parseStorageUploadErrorDetails(error, navOnline);
+  return new StorageUploadError(
+    parsed.category,
+    parsed.code,
+    parsed.userMessageBn,
+    parsed.cause,
+    parsed.serverResponse
+  );
 }
 
-export function validateImageFile(file: File): { valid: boolean; error?: string } {
+export function resolveFolderMaxUploadBytes(folder: ImageUploadFolder, overrideMaxBytes?: number): number {
+  if (typeof overrideMaxBytes === 'number' && Number.isFinite(overrideMaxBytes) && overrideMaxBytes > 0) {
+    return overrideMaxBytes;
+  }
+  return folder === 'logos' ? MAX_LOGO_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+}
+
+export function validateImageFile(
+  file: File,
+  maxUploadBytes = MAX_UPLOAD_BYTES
+): { valid: boolean; error?: string } {
   const mimeOk = file.type ? ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase()) : false;
   const extOk = ALLOWED_EXTENSIONS.test(file.name || '');
 
@@ -97,19 +163,71 @@ export function validateImageFile(file: File): { valid: boolean; error?: string 
       error: 'নির্বাচিত ফাইলটি খালি বা ত্রুটিপূর্ণ। অনুগ্রহ করে সঠিক ছবি নির্বাচন করুন।',
     };
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
+  if (file.size > maxUploadBytes) {
+    const maxMb = Math.max(1, Math.round((maxUploadBytes / (1024 * 1024)) * 10) / 10);
     return {
       valid: false,
-      error: 'ছবির আকার সর্বোচ্চ ৮ মেগাবাইট (8MB) হতে পারবে।',
+      error:
+        maxMb === 5
+          ? 'ছবির আকার সর্বোচ্চ ৫ মেগাবাইট (5MB) হতে পারবে।'
+          : maxMb === 8
+          ? 'ছবির আকার সর্বোচ্চ ৮ মেগাবাইট (8MB) হতে পারবে।'
+          : `ছবির আকার সর্বোচ্চ ${maxMb}MB হতে পারবে।`,
     };
   }
   return { valid: true };
 }
 
 /**
- * Starts a real resumable Firebase Storage image upload (`canvas.toBlob` WebP/JPEG optimization
- * + `uploadBytesResumable`) with genuine progress callbacks, inactivity watchdog, cancel support,
- * and ZERO Base64 fallback.
+ * Probes Cloudflare R2 Worker & Bucket health without mutating any data or requiring paid plans.
+ */
+export async function checkStorageBucketHealth(timeoutMs = 7000): Promise<StorageBucketHealthResult> {
+  const res = await cloudflareR2StorageAdapter.checkHealth(timeoutMs);
+  return {
+    ok: res.ok,
+    bucket: res.endpoint || 'saudas-media-prod',
+    endpoint: res.endpoint,
+    statusCode: res.statusCode,
+    blocked: res.blocked,
+    warning: res.warning,
+    maxPercent: res.maxPercent,
+    cause: res.ok
+      ? undefined
+      : !res.endpoint
+      ? 'unconfigured'
+      : res.blocked
+      ? 'quota_exceeded'
+      : 'cors_or_network',
+    messageBn: res.messageBn,
+  };
+}
+
+export async function fetchR2UsageStatus(timeoutMs = 7000): Promise<R2UsageSnapshot | null> {
+  return cloudflareR2StorageAdapter.getUsage(timeoutMs);
+}
+
+/**
+ * Safely deletes an old unused R2 media object AFTER Firestore has confirmed saving the replacement URL.
+ * Never deletes non-R2 external/legacy URLs or paths, and never throws to avoid interrupting saved UI flows.
+ */
+export async function deleteReplacedMediaKey(
+  oldStoragePath?: string | null
+): Promise<{ deleted: boolean; usage?: R2UsageSnapshot }> {
+  const cleanKey = (oldStoragePath || '').trim().replace(/^\/+/, '');
+  if (!cleanKey || !isValidCloudflareR2MediaKey(cleanKey) || !cloudflareR2StorageAdapter.isConfigured()) {
+    return { deleted: false };
+  }
+  try {
+    return await cloudflareR2StorageAdapter.deleteMedia(cleanKey);
+  } catch {
+    return { deleted: false };
+  }
+}
+
+/**
+ * Uploads optimized images (`canvas.toBlob` WebP/PNG/JPEG) through Cloudflare R2 Storage Adapter
+ * authenticated by Firebase Auth ID Token, with live upload percentage progress, cancel support,
+ * inactivity watchdog, and zero Firebase Cloud Storage SDK dependency.
  */
 export function createResumableImageUpload(options: {
   file: File;
@@ -117,14 +235,28 @@ export function createResumableImageUpload(options: {
   maxDimension?: number;
   quality?: number;
   targetMaxBytes?: number;
+  maxFileSizeBytes?: number;
   onProgress?: (progress: ImageUploadProgress) => void;
   onThumbnailUrl?: (thumbUrl: string) => void;
+  onUploadComplete?: (result: UploadedImageResult) => void;
 }): UploadController<string> {
-  const { file, folder, maxDimension, quality, targetMaxBytes, onProgress, onThumbnailUrl } = options;
+  const {
+    file,
+    folder,
+    maxDimension,
+    quality,
+    targetMaxBytes,
+    maxFileSizeBytes,
+    onProgress,
+    onThumbnailUrl,
+    onUploadComplete,
+  } = options;
   const preset = IMAGE_UPLOAD_PRESETS[folder] || IMAGE_UPLOAD_PRESETS.gallery;
+  const effectiveMaxBytes = resolveFolderMaxUploadBytes(folder, maxFileSizeBytes);
 
   let cancelled = false;
-  let activeTask: UploadTask | null = null;
+  let abortMain: (() => void) | null = null;
+  let abortThumb: (() => void) | null = null;
   let rejectFn: ((err: StorageUploadError) => void) | null = null;
 
   const cancel = () => {
@@ -135,11 +267,16 @@ export function createResumableImageUpload(options: {
       stage: 'cancelled',
       message: 'আপলোড প্রক্রিয়া বাতিল করা হয়েছে।',
     });
-    if (activeTask) {
+    if (abortMain || abortThumb) {
       try {
-        activeTask.cancel();
+        abortMain?.();
       } catch {
-        // Ignore cancel errors on finished task
+        // Ignore abort errors
+      }
+      try {
+        abortThumb?.();
+      } catch {
+        // Ignore abort errors
       }
     } else if (rejectFn) {
       rejectFn(toStorageUploadError(null, true));
@@ -150,6 +287,7 @@ export function createResumableImageUpload(options: {
     rejectFn = (err) => reject(err);
 
     (async () => {
+      let resolvedPath = '';
       try {
         onProgress?.({
           percent: 5,
@@ -157,9 +295,32 @@ export function createResumableImageUpload(options: {
           message: 'ছবির ফরম্যাট ও আকার যাচাই হচ্ছে...',
         });
 
-        const check = validateImageFile(file);
+        if (!cloudflareR2StorageAdapter.isConfigured()) {
+          throw new StorageUploadError(
+            'config',
+            'r2/unconfigured',
+            'Cloudflare R2 Upload Worker URL (VITE_R2_WORKER_URL) এখনো সেট করা হয়নি। পরিবেশ সেটিংসে Worker URL যুক্ত করুন।',
+            'unconfigured'
+          );
+        }
+
+        if (!auth.currentUser) {
+          throw new StorageUploadError(
+            'unauthenticated',
+            'r2/unauthenticated',
+            'ছবি আপলোড করতে অনুমোদিত এডমিন অ্যাকাউন্টে লগইন থাকতে হবে।',
+            'unauthenticated'
+          );
+        }
+
+        const check = validateImageFile(file, effectiveMaxBytes);
         if (!check.valid) {
-          throw new StorageUploadError('storage_upload', 'storage/invalid-file', check.error || 'অবৈধ ছবি ফাইল।');
+          throw new StorageUploadError(
+            'storage_upload',
+            'r2/invalid-file',
+            check.error || 'অবৈধ ছবি ফাইল।',
+            'invalid_file'
+          );
         }
 
         if (cancelled) {
@@ -169,14 +330,15 @@ export function createResumableImageUpload(options: {
         onProgress?.({
           percent: 12,
           stage: 'optimizing',
-          message: 'ছবি দ্রুত আপলোডের জন্য WebP/কমপ্যাক্ট ফরম্যাটে অপটিমাইজ হচ্ছে...',
+          message: 'ছবি দ্রুত আপলোডের জন্য অপটিমাইজ হচ্ছে...',
         });
 
         const optimized = await optimizeImageToBlob(
           file,
           maxDimension ?? preset.maxDimension,
           quality ?? preset.quality,
-          targetMaxBytes ?? preset.targetMaxBytes
+          targetMaxBytes ?? preset.targetMaxBytes,
+          folder === 'logos'
         );
 
         if (cancelled) {
@@ -190,138 +352,118 @@ export function createResumableImageUpload(options: {
             .replace(/[^a-zA-Z0-9._-]/g, '_')
             .slice(0, 50) || 'photo';
         const uploadVersion = String(Date.now());
-        const storagePath = `${folder}/${uidPrefix}${uploadVersion}_${baseName}.${optimized.extension}`;
-        const storageRef = ref(storage, storagePath);
+        const fileName = `${uidPrefix}${uploadVersion}_${baseName}.${optimized.extension}`;
+        resolvedPath = `${folder}/${fileName}`;
 
         onProgress?.({
-          percent: 18,
+          percent: 20,
           stage: 'uploading',
-          message: 'ক্লাউড স্টোরেজে আপলোড শুরু হচ্ছে...',
+          message: 'Cloudflare R2 স্টোরেজে আপলোড শুরু হচ্ছে...',
           bytesTransferred: 0,
           totalBytes: optimized.sizeBytes,
         });
 
         const uploadThumbnailPromise =
-          folder === 'profiles'
+          folder === 'profiles' && onThumbnailUrl
             ? (async () => {
                 try {
                   const thumb = await optimizePortraitThumbnailToBlob(file, 192, 0.82, 35 * 1024);
                   if (cancelled) return;
-                  const thumbPath = `${folder}/${uidPrefix}${uploadVersion}_thumb_${baseName}.${thumb.extension}`;
-                  const thumbRef = ref(storage, thumbPath);
-                  const thumbSnap = await uploadBytesResumable(thumbRef, thumb.blob, {
-                    contentType: thumb.contentType,
-                    cacheControl: 'public, max-age=86400',
+                  const thumbFileName = `${uidPrefix}${uploadVersion}_thumb_${baseName}.${thumb.extension}`;
+                  const thumbRes = await cloudflareR2StorageAdapter.uploadMedia({
+                    blob: thumb.blob,
+                    fileName: thumbFileName,
+                    folder: 'profiles',
+                    inactivityTimeoutMs: IMAGE_INACTIVITY_TIMEOUT_MS,
+                    onXhrCreated: (abortFn) => {
+                      abortThumb = abortFn;
+                    },
                   });
+                  abortThumb = null;
                   if (cancelled) return;
-                  const rawThumbUrl = await getDownloadURL(thumbSnap.ref);
-                  const thumbUrl = applyPhotoCacheBuster(rawThumbUrl, uploadVersion);
+                  const thumbUrl = applyPhotoCacheBuster(thumbRes.downloadUrl, uploadVersion);
                   if (isPersistentRemoteMediaUrl(thumbUrl)) {
-                    onThumbnailUrl?.(thumbUrl);
+                    onThumbnailUrl(thumbUrl);
                   }
                 } catch {
+                  abortThumb = null;
                   // Thumbnail generation/upload is best-effort and must never fail primary upload
                 }
               })()
             : Promise.resolve();
 
-        const downloadUrl = await new Promise<string>((innerResolve, innerReject) => {
-          const uploadTask = uploadBytesResumable(storageRef, optimized.blob, {
-            contentType: optimized.contentType,
-            cacheControl: 'public, max-age=86400',
-          });
-          activeTask = uploadTask;
-
-          let lastBytes = -1;
-          let stallTimer: ReturnType<typeof setTimeout> | null = null;
-
-          const clearWatchdog = () => {
-            if (stallTimer) {
-              clearTimeout(stallTimer);
-              stallTimer = null;
+        const adapterResult = await cloudflareR2StorageAdapter.uploadMedia({
+          blob: optimized.blob,
+          fileName,
+          folder,
+          inactivityTimeoutMs: IMAGE_INACTIVITY_TIMEOUT_MS,
+          onXhrCreated: (abortFn) => {
+            abortMain = abortFn;
+          },
+          onByteProgress: (loaded, total) => {
+            if (total > 0) {
+              const pct = 20 + Math.round((loaded / total) * 75);
+              onProgress?.({
+                percent: Math.min(95, pct),
+                stage: 'uploading',
+                message: 'Cloudflare R2 স্টোরেজে আপলোড হচ্ছে...',
+                bytesTransferred: loaded,
+                totalBytes: total,
+              });
             }
-          };
-
-          const resetWatchdog = () => {
-            clearWatchdog();
-            stallTimer = setTimeout(() => {
-              try {
-                uploadTask.cancel();
-              } catch {
-                // Ignore
-              }
-              innerReject(
-                new StorageUploadError(
-                  'timeout',
-                  'storage/retry-limit-exceeded',
-                  'আপলোড সংযোগ দীর্ঘক্ষণ থেমে আছে। নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।'
-                )
-              );
-            }, IMAGE_INACTIVITY_TIMEOUT_MS);
-          };
-
-          resetWatchdog();
-
-          uploadTask.on(
-            'state_changed',
-            (snapshot) => {
-              if (snapshot.bytesTransferred !== lastBytes) {
-                lastBytes = snapshot.bytesTransferred;
-                resetWatchdog();
-              }
-              if (snapshot.totalBytes > 0) {
-                const pct = 18 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 77);
-                onProgress?.({
-                  percent: Math.min(95, pct),
-                  stage: 'uploading',
-                  message: 'ক্লাউড স্টোরেজে আপলোড হচ্ছে...',
-                  bytesTransferred: snapshot.bytesTransferred,
-                  totalBytes: snapshot.totalBytes,
-                });
-              }
-            },
-            (error) => {
-              clearWatchdog();
-              activeTask = null;
-              innerReject(toStorageUploadError(error, cancelled));
-            },
-            async () => {
-              clearWatchdog();
-              activeTask = null;
-              if (cancelled) {
-                innerReject(toStorageUploadError(null, true));
-                return;
-              }
-              try {
-                const rawUrl = await getDownloadURL(uploadTask.snapshot.ref);
-                const finalUrl = applyPhotoCacheBuster(rawUrl, uploadVersion);
-                if (!isPersistentRemoteMediaUrl(finalUrl)) {
-                  throw new StorageUploadError(
-                    'storage_upload',
-                    'storage/invalid-url',
-                    'স্টোরেজ থেকে বৈধ ছবির লিংক পাওয়া যায়নি।'
-                  );
-                }
-                innerResolve(finalUrl);
-              } catch (err) {
-                innerReject(toStorageUploadError(err, cancelled));
-              }
-            }
-          );
+          },
         });
+        abortMain = null;
+        resolvedPath = adapterResult.storagePath;
+
+        if (cancelled) {
+          throw toStorageUploadError(null, true);
+        }
+
+        const finalUrl = applyPhotoCacheBuster(adapterResult.downloadUrl, uploadVersion);
+        if (!isPersistentRemoteMediaUrl(finalUrl)) {
+          throw new StorageUploadError(
+            'storage_upload',
+            'storage/invalid-url',
+            'স্টোরেজ থেকে বৈধ ছবির লিংক পাওয়া যায়নি।',
+            'invalid_url'
+          );
+        }
 
         await uploadThumbnailPromise;
+
+        const uploadMeta: UploadedImageResult = {
+          downloadUrl: finalUrl,
+          storagePath: adapterResult.storagePath,
+          fileName: adapterResult.fileName,
+          contentType: adapterResult.contentType || optimized.contentType,
+          sizeBytes: adapterResult.sizeBytes || optimized.sizeBytes,
+          uploadedAt: uploadVersion,
+          usage: adapterResult.usage,
+        };
+        onUploadComplete?.(uploadMeta);
 
         onProgress?.({
           percent: 100,
           stage: 'completed',
-          message: 'আপনার ছবি সফলভাবে আপলোড হয়েছে',
-          bytesTransferred: optimized.sizeBytes,
-          totalBytes: optimized.sizeBytes,
+          message: 'আপনার ছবি সফলভাবে আপলোড হয়েছে।',
+          bytesTransferred: uploadMeta.sizeBytes,
+          totalBytes: uploadMeta.sizeBytes,
         });
-        resolve(downloadUrl);
+        resolve(finalUrl);
       } catch (err) {
+        abortMain = null;
+        abortThumb = null;
         const mapped = toStorageUploadError(err, cancelled);
+        if (!cancelled) {
+          console.error('[SAUDAS:R2UploadError]', {
+            folder,
+            storagePath: resolvedPath,
+            workerUrl: cloudflareR2StorageAdapter.getBaseUrl(),
+            code: mapped.code,
+            cause: mapped.causeKind,
+          });
+        }
         onProgress?.({
           percent: 0,
           stage: cancelled ? 'cancelled' : 'error',
@@ -388,7 +530,7 @@ export function createResumableVideoUpload(options: {
 }): UploadController<string> {
   const { file, onProgress } = options;
   let cancelled = false;
-  let activeTask: UploadTask | null = null;
+  let abortFn: (() => void) | null = null;
   let rejectFn: ((err: StorageUploadError) => void) | null = null;
 
   const cancel = () => {
@@ -399,11 +541,11 @@ export function createResumableVideoUpload(options: {
       stage: 'cancelled',
       message: 'ভিডিও আপলোড বাতিল করা হয়েছে।',
     });
-    if (activeTask) {
+    if (abortFn) {
       try {
-        activeTask.cancel();
+        abortFn();
       } catch {
-        // Ignore
+        // Ignore abort error
       }
     } else if (rejectFn) {
       rejectFn(toStorageUploadError(null, true));
@@ -420,9 +562,33 @@ export function createResumableVideoUpload(options: {
           stage: 'validating',
           message: 'ভিডিও ফরম্যাট ও আকার যাচাই হচ্ছে...',
         });
+
+        if (!cloudflareR2StorageAdapter.isConfigured()) {
+          throw new StorageUploadError(
+            'config',
+            'r2/unconfigured',
+            'Cloudflare R2 Upload Worker URL (VITE_R2_WORKER_URL) এখনো সেট করা হয়নি।',
+            'unconfigured'
+          );
+        }
+
+        if (!auth.currentUser) {
+          throw new StorageUploadError(
+            'unauthenticated',
+            'r2/unauthenticated',
+            'ভিডিও আপলোড করতে অনুমোদিত এডমিন অ্যাকাউন্টে লগইন থাকতে হবে।',
+            'unauthenticated'
+          );
+        }
+
         const check = validateVideoFile(file);
         if (!check.valid) {
-          throw new StorageUploadError('storage_upload', 'storage/invalid-video', check.error || 'অবৈধ ভিডিও ফাইল।');
+          throw new StorageUploadError(
+            'storage_upload',
+            'r2/invalid-file',
+            check.error || 'অবৈধ ভিডিও ফাইল।',
+            'invalid_file'
+          );
         }
         if (cancelled) {
           throw toStorageUploadError(null, true);
@@ -431,93 +597,37 @@ export function createResumableVideoUpload(options: {
         const uidPrefix = auth.currentUser?.uid ? `${auth.currentUser.uid}_` : '';
         const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60) || 'video.mp4';
         const uploadVersion = String(Date.now());
-        const storagePath = `gallery_videos/${uidPrefix}${uploadVersion}_${cleanName}`;
-        const storageRef = ref(storage, storagePath);
 
         onProgress?.({
           percent: 15,
           stage: 'uploading',
-          message: 'ভিডিও ক্লাউড স্টোরেজে আপলোড হচ্ছে...',
+          message: 'ভিডিও Cloudflare R2 স্টোরেজে আপলোড হচ্ছে...',
           bytesTransferred: 0,
           totalBytes: file.size,
         });
 
-        const downloadUrl = await new Promise<string>((innerResolve, innerReject) => {
-          const uploadTask = uploadBytesResumable(storageRef, file, {
-            contentType: file.type || 'video/mp4',
-            cacheControl: 'public, max-age=86400',
-          });
-          activeTask = uploadTask;
-
-          let lastBytes = -1;
-          let stallTimer: ReturnType<typeof setTimeout> | null = null;
-
-          const clearWatchdog = () => {
-            if (stallTimer) {
-              clearTimeout(stallTimer);
-              stallTimer = null;
+        const adapterResult = await cloudflareR2StorageAdapter.uploadMedia({
+          blob: file,
+          fileName: `${uidPrefix}${uploadVersion}_${cleanName}`,
+          folder: 'gallery_videos',
+          inactivityTimeoutMs: VIDEO_INACTIVITY_TIMEOUT_MS,
+          onXhrCreated: (fn) => {
+            abortFn = fn;
+          },
+          onByteProgress: (loaded, total) => {
+            if (total > 0) {
+              const pct = 15 + Math.round((loaded / total) * 80);
+              onProgress?.({
+                percent: Math.min(95, pct),
+                stage: 'uploading',
+                message: 'ভিডিও Cloudflare R2 স্টোরেজে আপলোড হচ্ছে...',
+                bytesTransferred: loaded,
+                totalBytes: total,
+              });
             }
-          };
-
-          const resetWatchdog = () => {
-            clearWatchdog();
-            stallTimer = setTimeout(() => {
-              try {
-                uploadTask.cancel();
-              } catch {
-                // Ignore
-              }
-              innerReject(
-                new StorageUploadError(
-                  'timeout',
-                  'storage/retry-limit-exceeded',
-                  'ভিডিও আপলোড দীর্ঘক্ষণ থেমে আছে। বড় ভিডিওর ক্ষেত্রে YouTube লিংক ব্যবহার করুন।'
-                )
-              );
-            }, VIDEO_INACTIVITY_TIMEOUT_MS);
-          };
-
-          resetWatchdog();
-
-          uploadTask.on(
-            'state_changed',
-            (snapshot) => {
-              if (snapshot.bytesTransferred !== lastBytes) {
-                lastBytes = snapshot.bytesTransferred;
-                resetWatchdog();
-              }
-              if (snapshot.totalBytes > 0) {
-                const pct = 15 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 80);
-                onProgress?.({
-                  percent: Math.min(95, pct),
-                  stage: 'uploading',
-                  message: 'ভিডিও ক্লাউড স্টোরেজে আপলোড হচ্ছে...',
-                  bytesTransferred: snapshot.bytesTransferred,
-                  totalBytes: snapshot.totalBytes,
-                });
-              }
-            },
-            (error) => {
-              clearWatchdog();
-              activeTask = null;
-              innerReject(toStorageUploadError(error, cancelled));
-            },
-            async () => {
-              clearWatchdog();
-              activeTask = null;
-              if (cancelled) {
-                innerReject(toStorageUploadError(null, true));
-                return;
-              }
-              try {
-                const url = await getDownloadURL(uploadTask.snapshot.ref);
-                innerResolve(url);
-              } catch (err) {
-                innerReject(toStorageUploadError(err, cancelled));
-              }
-            }
-          );
+          },
         });
+        abortFn = null;
 
         onProgress?.({
           percent: 100,
@@ -526,8 +636,9 @@ export function createResumableVideoUpload(options: {
           bytesTransferred: file.size,
           totalBytes: file.size,
         });
-        resolve(downloadUrl);
+        resolve(adapterResult.downloadUrl);
       } catch (err) {
+        abortFn = null;
         const mapped = toStorageUploadError(err, cancelled);
         onProgress?.({
           percent: 0,

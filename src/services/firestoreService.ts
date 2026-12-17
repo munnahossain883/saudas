@@ -2399,19 +2399,33 @@ export async function updateOrganizationSettingsDoc(settings: SiteContactSetting
       throw new Error(ytCheck.error || 'অবৈধ ইউটিউব URL।');
     }
 
-    await setDoc(doc(db, 'organization_settings', 'main'), {
+    const cleanLogoUrl = assertCleanMediaUrl(settings.logoUrl, 'প্রতিষ্ঠানের লোগো');
+    const payload: Record<string, unknown> = {
       orgNameBn: clamp(settings.orgNameBn, 200),
       orgNameEn: clamp(settings.orgNameEn || 'SAUDAS', 200),
       centralOfficeAddress: clamp(settings.centralOfficeAddress, 300),
       hotlineNumber: clamp(settings.hotlineNumber, 40),
       email: clamp(settings.email, 150),
       headerNoticeText: clamp(settings.headerNoticeText || '', 300),
-      logoUrl: assertCleanMediaUrl(settings.logoUrl, 'প্রতিষ্ঠানের লোগো'),
+      logoUrl: cleanLogoUrl,
       logoUpdatedAt: clamp(settings.logoUpdatedAt || '', 60),
       facebookUrl: clamp(fbCheck.normalizedUrl, 300),
       youtubeUrl: clamp(ytCheck.normalizedUrl, 300),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (settings.logoStoragePath !== undefined) {
+      payload.logoStoragePath = cleanLogoUrl ? clamp(settings.logoStoragePath, 300) : '';
+    }
+    if (settings.logoFileType !== undefined) {
+      payload.logoFileType = cleanLogoUrl ? clamp(settings.logoFileType, 60) : '';
+    }
+    if (settings.logoSizeBytes !== undefined) {
+      payload.logoSizeBytes = cleanLogoUrl
+        ? Math.max(0, Math.min(26_214_400, Math.round(Number(settings.logoSizeBytes) || 0)))
+        : 0;
+    }
+
+    await setDoc(doc(db, 'organization_settings', 'main'), payload, { merge: true });
     cacheService.recordWrite(1);
     notifyMutationInvalidation('settings_update');
   } catch (error) {

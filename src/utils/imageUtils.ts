@@ -188,7 +188,8 @@ export async function optimizeImageToBlob(
   file: File,
   maxDimension = 640,
   quality = 0.84,
-  targetMaxBytes = 500 * 1024
+  targetMaxBytes = 500 * 1024,
+  preserveTransparency = false
 ): Promise<OptimizedImageBlobResult> {
   const { img, cleanup } = await loadImageFromFileFast(file);
   try {
@@ -220,8 +221,12 @@ export async function optimizeImageToBlob(
         throw new Error('Canvas 2D context not available');
       }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
+      if (!preserveTransparency) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        ctx.clearRect(0, 0, width, height);
+      }
       ctx.drawImage(img, 0, 0, width, height);
 
       let blob = await canvasToBlobAsync(canvas, 'image/webp', currentQuality);
@@ -229,6 +234,12 @@ export async function optimizeImageToBlob(
       let extension: 'webp' | 'jpg' = 'webp';
 
       if (!blob || blob.type !== 'image/webp') {
+        if (preserveTransparency) {
+          ctx.globalCompositeOperation = 'destination-over';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalCompositeOperation = 'source-over';
+        }
         blob = await canvasToBlobAsync(canvas, 'image/jpeg', currentQuality);
         contentType = 'image/jpeg';
         extension = 'jpg';

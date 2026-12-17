@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { MembershipVerificationErrorCard } from '../../components/MembershipVerificationErrorCard';
+import { OrgLogo } from '../../components/OrgLogo';
 import { useApp } from '../../contexts/AppContext';
 import { db } from '../../lib/firebase';
 import { registerWithEmail, signInWithGoogle } from '../../services/authService';
@@ -375,15 +376,23 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      <div className="bg-emerald-900 text-white rounded-3xl p-5 sm:p-8 space-y-2">
-        <div className="inline-flex items-center gap-2 text-emerald-300 text-xs font-bold">
-          <UserPlus className="w-4 h-4" />
-          <span>নতুন অ্যাকাউন্ট ও সদস্যপদ নিবন্ধন</span>
+      <div className="bg-emerald-900 text-white rounded-3xl p-5 sm:p-8 flex items-start gap-4">
+        <OrgLogo
+          logoUrl={contactSettings.logoUrl}
+          logoUpdatedAt={contactSettings.logoUpdatedAt}
+          alt="সাউদাস লোগো"
+          className="w-14 h-14 rounded-2xl object-cover bg-white/95 p-0.5 shadow-sm shrink-0"
+        />
+        <div className="space-y-1.5 min-w-0">
+          <div className="inline-flex items-center gap-2 text-emerald-300 text-xs font-bold">
+            <UserPlus className="w-4 h-4" />
+            <span>নতুন অ্যাকাউন্ট ও সদস্যপদ নিবন্ধন</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold">সাউদাস সদস্যপদ আবেদন ফরম</h1>
+          <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
+            সামাজিক উন্নয়ন দাতব্য সংস্থা (সাউদাস)-এর মানবিক কার্যক্রমে যুক্ত হতে নিচের ফরমটি পূরণ করুন। এডমিন অনুমোদনের পর আপনার সদস্য অ্যাকাউন্ট ও ডিজিটাল আইডি কার্ড সক্রিয় হবে।
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-bold">সাউদাস সদস্যপদ আবেদন ফরম</h1>
-        <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
-          সামাজিক উন্নয়ন দাতব্য সংস্থা (সাউদাস)-এর মানবিক কার্যক্রমে যুক্ত হতে নিচের ফরমটি পূরণ করুন। এডমিন অনুমোদনের পর আপনার সদস্য অ্যাকাউন্ট ও ডিজিটাল আইডি কার্ড সক্রিয় হবে।
-        </p>
       </div>
 
       {/* Optional Quick Google Connect */}

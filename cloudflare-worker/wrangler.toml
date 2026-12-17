@@ -1,0 +1,23 @@
+name = "saudas-media-worker"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "SAUDAS_MEDIA_BUCKET"
+bucket_name = "saudas-media-prod"
+
+[vars]
+FIREBASE_PROJECT_ID = "graphite-aquifer-b5v9p"
+FIRESTORE_DATABASE_ID = "ai-studio-saudas-08004ede-20e4-4d5d-a31e-ebafdd56b8d1"
+BOOTSTRAP_SUPER_ADMIN_EMAIL = "munnahossain883@gmail.com"
+ALLOWED_ORIGINS = "https://saudas.online,https://www.saudas.online,https://saudas.ai.studio,http://localhost:3000"
+ALLOW_AI_STUDIO_PREVIEW_ORIGINS = "true"
+# Optional: set to your R2 public bucket URL (e.g. https://pub-xxxx.r2.dev or https://media.saudas.online).
+# Leave empty to serve public images safely through this Worker at /media/<folder>/<fileName>.
+R2_PUBLIC_BASE_URL = ""
+# Safety caps strictly below Cloudflare R2 Forever-Free limits (10 GB / 1M Class A / 10M Class B per month)
+FREE_TIER_MAX_STORAGE_BYTES = "9126805504"
+FREE_TIER_MAX_CLASS_A = "850000"
+FREE_TIER_MAX_CLASS_B = "8500000"
+FREE_TIER_WARN_PERCENT = "75"

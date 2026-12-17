@@ -118,7 +118,11 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//, /\/offline\.html$/],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/(firestore|identitytoolkit|securetoken|firebasestorage|storage)\.googleapis\.com\/.*/i,
+              urlPattern: /^https:\/\/(firestore|identitytoolkit|securetoken)\.googleapis\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/[^/]+\.workers\.dev\/api\/.*/i,
               handler: 'NetworkOnly',
             },
             {

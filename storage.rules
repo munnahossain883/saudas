@@ -1,0 +1,134 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // ---------------------------------------------------------
+    // Default Deny Catch-All
+    // ---------------------------------------------------------
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Authentication & Role Helpers
+    // Note: Cloud Storage security rules can only query the (default) Firestore
+    // database via firestore.get(); because SAUDAS uses a named Firestore database,
+    // administrative Storage writes verify the bootstrap Super Admin email (verified)
+    // and Firebase Auth custom claims without leaking writes to normal users.
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'munnahossain883@gmail.com';
+    }
+
+    function isAdminFromToken() {
+      return isSignedIn() && (
+        isBootstrapSuperAdmin() ||
+        request.auth.token.admin == true ||
+        request.auth.token.role in ['super_admin', 'administrator', 'custom_admin'] ||
+        request.auth.token.canManageSettings == true
+      );
+    }
+
+    function isSafeFileName(fileName) {
+      return fileName is string && fileName.size() >= 3 && fileName.size() <= 180;
+    }
+
+    function isValidLogoImage() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    function isValidGeneralImage() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 8 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    function isValidVideoFile() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 25 * 1024 * 1024 &&
+        request.resource.contentType.matches('video/(mp4|webm|quicktime)');
+    }
+
+    // Official Organization Logos — Public read, strictly Admin-only write, max 5MB image
+    match /logos/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidLogoImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Member & Applicant Profile Portraits (supports pre-signup avatar upload, no overwrite)
+    match /profiles/{fileName} {
+      allow read: if true;
+      allow create: if isSafeFileName(fileName) && isValidGeneralImage();
+      allow update: if isSignedIn() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Homepage Hero Banners — Public read, Admin-only write
+    match /banners/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Events & Member Event Proposals
+    match /events/{fileName} {
+      allow read: if true;
+      allow create: if isSignedIn() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow update, delete: if isAdminFromToken();
+    }
+
+    // Media Gallery Images & Videos — Public read, Admin-only write
+    match /gallery/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    match /gallery_videos/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidVideoFile();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Public Notice Attachments — Public read, Admin-only write
+    match /notices/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Private Expense Receipts — Signed-in read, Admin-only write
+    match /receipts/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdminFromToken() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+
+    // Assistance & Blood Request Supporting Documents — Signed-in read/create
+    match /assistance/{fileName} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow update, delete: if isAdminFromToken();
+    }
+
+    // Internal Member Messenger Images — Signed-in read/create
+    match /chat/{fileName} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isSafeFileName(fileName) && isValidGeneralImage();
+      allow delete: if isAdminFromToken();
+    }
+  }
+}

@@ -303,8 +303,16 @@ export const AdminLayout: React.FC = () => {
             onClick={() => setSidebarOpen(false)}
           />
           <aside className="relative w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col h-full z-10">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-              <span className="font-bold text-white text-sm">সাউদাস এডমিন মেনু</span>
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <OrgLogo
+                  logoUrl={contactSettings.logoUrl}
+                  logoUpdatedAt={contactSettings.logoUpdatedAt}
+                  alt="সাউদাস"
+                  className="w-8 h-8 rounded-lg object-cover shrink-0"
+                />
+                <span className="font-bold text-white text-sm truncate">সাউদাস এডমিন মেনু</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}

@@ -177,14 +177,30 @@ export function classifyErrorCategory(
   const { navigatorOnline = true, isConfigured = true } = options;
   if (!isConfigured) return 'config';
 
-  const msg = (
+  const errObj = error as {
+    message?: unknown;
+    code?: unknown;
+    status?: unknown;
+    status_?: unknown;
+    serverResponse?: unknown;
+    customData?: { serverResponse?: unknown };
+  } | null;
+
+  const rawMsg =
     error instanceof Error
       ? error.message
-      : typeof (error as { message?: unknown })?.message === 'string'
-      ? String((error as { message?: string }).message)
-      : String(error || '')
-  ).toLowerCase();
-  const code = ((error as { code?: string })?.code || '').toLowerCase();
+      : typeof errObj?.message === 'string'
+      ? errObj.message
+      : String(error || '');
+  const serverResp =
+    typeof errObj?.customData?.serverResponse === 'string'
+      ? errObj.customData.serverResponse
+      : typeof errObj?.serverResponse === 'string'
+      ? errObj.serverResponse
+      : '';
+  const httpStatus = Number(errObj?.status ?? errObj?.status_);
+  const msg = `${rawMsg} ${serverResp}`.toLowerCase();
+  const code = (typeof errObj?.code === 'string' ? errObj.code : '').toLowerCase();
 
   if (code.includes('storage/canceled') || code === 'cancelled' || msg.includes('upload cancelled') || msg.includes('বাতিল করা হয়েছে')) {
     return 'cancelled';
@@ -192,20 +208,39 @@ export function classifyErrorCategory(
   if (
     code.includes('resource-exhausted') ||
     code.includes('storage/quota-exceeded') ||
+    code.includes('r2/free-tier-limit-reached') ||
+    httpStatus === 402 ||
+    httpStatus === 429 ||
     msg.includes('quota limit exceeded') ||
     msg.includes('quota exceeded') ||
-    msg.includes('free daily read units')
+    msg.includes('free daily read units') ||
+    msg.includes('free tier')
   ) {
     return 'quota_exceeded';
   }
   if (
     code.includes('permission-denied') ||
     code.includes('storage/unauthorized') ||
-    msg.includes('missing or insufficient permissions')
+    code.includes('r2/unauthorized') ||
+    code.includes('r2/forbidden-origin') ||
+    httpStatus === 403 ||
+    msg.includes('missing or insufficient permissions') ||
+    msg.includes('user does not have permission') ||
+    msg.includes('permission denied')
   ) {
     return 'permission';
   }
-  if (code.includes('not-found') || code.includes('storage/object-not-found') || msg.includes('no document to update') || msg.includes('document not found')) {
+  if (
+    code.includes('storage/bucket-not-found') ||
+    code.includes('not-found') ||
+    code.includes('storage/object-not-found') ||
+    httpStatus === 404 ||
+    msg.includes('specified bucket does not exist') ||
+    msg.includes('bucket does not exist') ||
+    msg.includes('no document to update') ||
+    msg.includes('document not found') ||
+    (code.startsWith('storage/') && (msg.includes('"code": 404') || msg.includes('"code":404') || msg.includes('"message": "not found."') || msg.includes('"message":"not found."')))
+  ) {
     return 'not_found';
   }
   if (
@@ -213,12 +248,14 @@ export function classifyErrorCategory(
     code.includes('user-token-expired') ||
     code.includes('id-token-expired') ||
     code.includes('storage/unauthenticated') ||
+    code.includes('r2/token-expired') ||
     msg.includes('session expired') ||
-    msg.includes('token expired')
+    msg.includes('token expired') ||
+    msg.includes('user is not authenticated')
   ) {
     return 'auth_expired';
   }
-  if (code.includes('unauthenticated')) {
+  if (code.includes('unauthenticated') || code.includes('r2/unauthenticated') || httpStatus === 401) {
     return 'unauthenticated';
   }
   if (
@@ -238,7 +275,9 @@ export function classifyErrorCategory(
     msg.includes('failed to get document because the client is offline') ||
     msg.includes('the client is offline') ||
     msg.includes('networkerror') ||
-    msg.includes('failed to fetch')
+    msg.includes('failed to fetch') ||
+    msg.includes('cors') ||
+    msg.includes('net::err_')
   ) {
     return navigatorOnline ? 'server_error' : 'offline';
   }
@@ -3752,11 +3791,266 @@ export function isForbiddenBase64MediaUrl(url?: string | null): boolean {
   return trimmed.startsWith('data:image/') || trimmed.startsWith('blob:') || trimmed.startsWith('file:');
 }
 
+export const MAX_LOGO_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB strict limit for logos
+
+export type StorageErrorCause =
+  | 'bucket_not_found'
+  | 'unauthorized'
+  | 'unauthenticated'
+  | 'cors_or_network'
+  | 'offline'
+  | 'quota_exceeded'
+  | 'timeout'
+  | 'cancelled'
+  | 'invalid_file'
+  | 'invalid_url'
+  | 'unconfigured'
+  | 'unknown';
+
+export interface ParsedStorageErrorDetails {
+  category: BackendErrorCategory;
+  cause: StorageErrorCause;
+  code: string;
+  serverResponse?: string;
+  userMessageBn: string;
+}
+
+export function normalizeStorageBucketName(bucket?: string | null): string {
+  return (bucket || '').trim().replace(/^gs:\/\//i, '').replace(/\/+$/, '');
+}
+
+export function resolveR2WorkerBaseUrl(rawUrl?: string | null): string {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalHttp) return '';
+    return `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+export function isValidCloudflareR2MediaKey(key?: string | null): boolean {
+  const clean = (key || '').trim().replace(/^\/+/, '');
+  if (!clean || clean.includes('..') || clean.startsWith('_system/')) return false;
+  return /^(logos|profiles|banners|events|gallery|gallery_videos|notices|receipts|assistance|chat)\/[a-zA-Z0-9._-]{4,180}$/.test(
+    clean
+  );
+}
+
+export function parseStorageUploadErrorDetails(
+  error: unknown,
+  navigatorOnline = true
+): ParsedStorageErrorDetails {
+  const errObj = error as {
+    code?: unknown;
+    message?: unknown;
+    status?: unknown;
+    status_?: unknown;
+    serverResponse?: unknown;
+    customData?: { serverResponse?: unknown };
+  } | null;
+
+  const httpStatus = Number(errObj?.status ?? errObj?.status_);
+  const rawCode = typeof errObj?.code === 'string' && errObj.code.trim() ? errObj.code.trim() : '';
+  const serverResponseRaw =
+    typeof errObj?.customData?.serverResponse === 'string'
+      ? errObj.customData.serverResponse
+      : typeof errObj?.serverResponse === 'string'
+      ? errObj.serverResponse
+      : '';
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof errObj?.message === 'string'
+      ? errObj.message
+      : String(error || '');
+  const combined = `${rawCode} ${rawMessage} ${serverResponseRaw}`.toLowerCase();
+  const category = classifyErrorCategory(error, { navigatorOnline, isConfigured: true });
+
+  if (category === 'cancelled' || rawCode.toLowerCase() === 'storage/canceled' || rawCode.toLowerCase() === 'r2/canceled') {
+    return {
+      category: 'cancelled',
+      cause: 'cancelled',
+      code: rawCode || 'r2/canceled',
+      userMessageBn: 'আপলোড প্রক্রিয়া বাতিল করা হয়েছে।',
+    };
+  }
+
+  if (
+    rawCode === 'storage/invalid-file' ||
+    rawCode === 'storage/invalid-video' ||
+    rawCode === 'r2/invalid-file' ||
+    rawCode === 'r2/file-too-large' ||
+    httpStatus === 413
+  ) {
+    return {
+      category: 'storage_upload',
+      cause: 'invalid_file',
+      code: rawCode || 'r2/invalid-file',
+      userMessageBn: rawMessage || 'নির্বাচিত ফাইলটি সঠিক নয়।',
+    };
+  }
+
+  if (rawCode === 'storage/invalid-url') {
+    return {
+      category: 'storage_upload',
+      cause: 'invalid_url',
+      code: rawCode,
+      userMessageBn: rawMessage || 'স্টোরেজ থেকে বৈধ ছবির লিংক পাওয়া যায়নি।',
+    };
+  }
+
+  if (rawCode === 'storage/unconfigured' || rawCode === 'r2/unconfigured') {
+    return {
+      category: 'config',
+      cause: 'unconfigured',
+      code: rawCode,
+      userMessageBn:
+        rawCode === 'r2/unconfigured'
+          ? 'Cloudflare R2 Upload Worker URL (VITE_R2_WORKER_URL) এখনো সেট করা হয়নি। পরিবেশ সেটিংসে Worker URL যুক্ত করুন।'
+          : 'ফায়ারবেস স্টোরেজ বাকেট কনফিগার করা নেই। firebase-applet-config.json-এ storageBucket যুক্ত করুন।',
+    };
+  }
+
+  if (
+    rawCode.toLowerCase() === 'storage/bucket-not-found' ||
+    category === 'not_found' ||
+    httpStatus === 404 ||
+    combined.includes('specified bucket does not exist') ||
+    combined.includes('bucket does not exist') ||
+    combined.includes('bucket-not-found') ||
+    combined.includes('"code": 404') ||
+    combined.includes('"code":404') ||
+    combined.includes('"message": "not found."') ||
+    combined.includes('"message":"not found."')
+  ) {
+    return {
+      category: 'not_found',
+      cause: 'bucket_not_found',
+      code:
+        rawCode && rawCode !== 'storage/unknown'
+          ? rawCode
+          : 'storage/bucket-not-found',
+      serverResponse: serverResponseRaw ? serverResponseRaw.slice(0, 300) : undefined,
+      userMessageBn:
+        'Firebase Cloud Storage বাকেট এখনো তৈরি বা সক্রিয় করা হয়নি (404 Bucket Not Found)। Firebase Console → Storage → Get started থেকে Storage চালু করুন।',
+    };
+  }
+
+  if (
+    category === 'permission' ||
+    rawCode.toLowerCase() === 'storage/unauthorized' ||
+    rawCode.toLowerCase() === 'r2/unauthorized' ||
+    rawCode.toLowerCase() === 'r2/forbidden-origin'
+  ) {
+    return {
+      category: 'permission',
+      cause: 'unauthorized',
+      code: rawCode || 'r2/unauthorized',
+      serverResponse: serverResponseRaw ? serverResponseRaw.slice(0, 300) : undefined,
+      userMessageBn:
+        rawCode === 'r2/forbidden-origin'
+          ? 'এই ডোমেইন থেকে Cloudflare Worker-এ আপলোডের অনুমতি নেই (ALLOWED_ORIGINS যাচাই করুন)।'
+          : rawCode.startsWith('r2/')
+          ? rawMessage || 'ক্লাউড স্টোরেজে ছবি আপলোড বা পরিবর্তনের অনুমতি পাওয়া যায়নি। অনুমোদিত সুপার এডমিন বা দায়িত্বপ্রাপ্ত এডমিন অ্যাকাউন্ট ব্যবহার করুন।'
+          : 'ক্লাউড স্টোরেজে লোগো বা ছবি আপলোড করার অনুমতি পাওয়া যায়নি (Storage Rules অনুমতি দেয়নি)। অনুমোদিত এডমিন অ্যাকাউন্ট ব্যবহার করুন এবং storage.rules ডিপ্লয় আছে কি না যাচাই করুন।',
+    };
+  }
+
+  if (
+    category === 'auth_expired' ||
+    category === 'unauthenticated' ||
+    rawCode.toLowerCase() === 'storage/unauthenticated' ||
+    rawCode.toLowerCase() === 'r2/unauthenticated' ||
+    rawCode.toLowerCase() === 'r2/token-expired'
+  ) {
+    return {
+      category: 'unauthenticated',
+      cause: 'unauthenticated',
+      code: rawCode || 'r2/unauthenticated',
+      userMessageBn:
+        'আপনার Firebase লগইন সেশন পাওয়া যায়নি বা মেয়াদোত্তীর্ণ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করে আপলোড করুন।',
+    };
+  }
+
+  if (category === 'offline' || !navigatorOnline) {
+    return {
+      category: 'offline',
+      cause: 'offline',
+      code: rawCode || 'r2/offline',
+      userMessageBn: 'ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে। সংযোগ পুনরায় চালু হলে আবার চেষ্টা করুন।',
+    };
+  }
+
+  if (
+    category === 'quota_exceeded' ||
+    rawCode.toLowerCase() === 'storage/quota-exceeded' ||
+    rawCode.toLowerCase() === 'r2/free-tier-limit-reached' ||
+    httpStatus === 429
+  ) {
+    return {
+      category: 'quota_exceeded',
+      cause: 'quota_exceeded',
+      code: rawCode || 'r2/free-tier-limit-reached',
+      userMessageBn:
+        rawCode.startsWith('r2/') && rawMessage
+          ? rawMessage
+          : 'Cloudflare R2 ফ্রি-টিয়ার সীমা পূর্ণ হওয়ায় অপ্রত্যাশিত খরচ এড়াতে আপলোড বন্ধ রাখা হয়েছে। পুরোনো অপ্রয়োজনীয় ফাইল মুছে পুনরায় চেষ্টা করুন।',
+    };
+  }
+
+  if (category === 'timeout' || rawCode.toLowerCase() === 'storage/retry-limit-exceeded' || rawCode.toLowerCase() === 'r2/timeout') {
+    return {
+      category: 'timeout',
+      cause: 'timeout',
+      code: rawCode || 'r2/timeout',
+      userMessageBn: 'আপলোড সময়সীমা অতিক্রম করেছে। নেটওয়ার্ক স্থিতিশীল করে আবার চেষ্টা করুন।',
+    };
+  }
+
+  if (
+    category === 'server_error' ||
+    rawCode.toLowerCase() === 'r2/worker-unreachable' ||
+    combined.includes('cors') ||
+    combined.includes('network') ||
+    combined.includes('failed to fetch') ||
+    combined.includes('xmlhttprequest')
+  ) {
+    return {
+      category: 'server_error',
+      cause: 'cors_or_network',
+      code: rawCode || 'r2/worker-unreachable',
+      serverResponse: serverResponseRaw ? serverResponseRaw.slice(0, 300) : undefined,
+      userMessageBn:
+        'Cloudflare R2 মিডিয়া সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে (নেটওয়ার্ক বা CORS সমস্যা)। ইন্টারনেট সংযোগ ও Worker ডিপ্লয়মেন্ট যাচাই করুন।',
+    };
+  }
+
+  return {
+    category: category || 'storage_upload',
+    cause: 'unknown',
+    code: rawCode || `r2/${category || 'unknown'}`,
+    serverResponse: serverResponseRaw ? serverResponseRaw.slice(0, 300) : undefined,
+    userMessageBn:
+      'ছবি Cloudflare R2 স্টোরেজে আপলোড করা যায়নি। Worker URL ও আপনার এডমিন অনুমতি যাচাই করে আবার চেষ্টা করুন।',
+  };
+}
+
 export function getUploadOrWriteErrorMessage(
   error: unknown,
   phase: 'upload' | 'save',
   navigatorOnline = true
 ): string {
+  if (phase === 'upload') {
+    return parseStorageUploadErrorDetails(error, navigatorOnline).userMessageBn;
+  }
+
   const category = classifyErrorCategory(error, { navigatorOnline, isConfigured: true });
   switch (category) {
     case 'cancelled':
@@ -3764,24 +4058,18 @@ export function getUploadOrWriteErrorMessage(
     case 'offline':
       return 'ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে। সংযোগ পুনরায় চালু হলে আবার চেষ্টা করুন।';
     case 'timeout':
-      return phase === 'upload'
-        ? 'আপলোড সময়সীমা অতিক্রম করেছে। নেটওয়ার্ক স্থিতিশীল করে আবার চেষ্টা করুন।'
-        : 'ডাটাবেজ সংযোগ ধীর হওয়ায় সংরক্ষণ করতে সময় বেশি লেগেছে। আবার চেষ্টা করুন।';
+      return 'ডাটাবেজ সংযোগ ধীর হওয়ায় সংরক্ষণ করতে সময় বেশি লেগেছে। আবার চেষ্টা করুন।';
     case 'quota_exceeded':
-      return phase === 'upload'
-        ? 'ক্লাউড স্টোরেজের দৈনিক কোটা পূর্ণ হয়েছে।'
-        : 'ডাটাবেজের দৈনিক সীমা পূর্ণ হয়েছে।';
+      return 'ডাটাবেজের দৈনিক সীমা পূর্ণ হয়েছে।';
     case 'permission':
-      return phase === 'upload'
-        ? 'ক্লাউড স্টোরেজে ফাইল আপলোড করার অনুমতি নেই।'
-        : 'ডাটাবেজে এই তথ্য সংরক্ষণ করার অনুমতি নেই।';
+      return 'ডাটাবেজে এই তথ্য সংরক্ষণ করার অনুমতি নেই।';
     case 'auth_expired':
     case 'unauthenticated':
       return 'আপনার লগইন সেশন মেয়াদোত্তীর্ণ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।';
+    case 'not_found':
+      return 'লক্ষ্যবস্তু ডকুমেন্টটি ডাটাবেজে পাওয়া যায়নি।';
     default:
-      return phase === 'upload'
-        ? 'ছবি ক্লাউড স্টোরেজে আপলোড করা যায়নি। অনুগ্রহ করে পুনরায় আপলোড করুন।'
-        : 'ছবিটি আপলোড হলেও ডাটাবেজে সংরক্ষণ করা যায়নি। নিচের বাটনে ক্লিক করে পুনরায় সংরক্ষণ করুন।';
+      return 'ছবিটি আপলোড হলেও ডাটাবেজে সংরক্ষণ করা যায়নি। নিচের বাটনে ক্লিক করে পুনরায় সংরক্ষণ করুন।';
   }
 }
 

@@ -14,12 +14,14 @@ import {
   ImageUploadProgress,
   StorageUploadError,
   UploadController,
+  UploadedImageResult,
 } from '../services/storageService';
 import {
   getUploadOrWriteErrorMessage,
   ImageUploadFolder,
   isForbiddenBase64MediaUrl,
   isPersistentRemoteMediaUrl,
+  StorageErrorCause,
   toBengaliNumber,
 } from '../utils/logic';
 
@@ -31,12 +33,17 @@ export interface ImageUploadFieldProps {
   onChange: (url: string) => void;
   /** Optional callback receiving lightweight center-cropped portrait thumbnail URL for profile uploads. */
   onThumbnailChange?: (thumbUrl: string) => void;
+  /** Optional callback receiving Firebase Storage path & metadata after upload completes. */
+  onUploadResult?: (meta: UploadedImageResult) => void;
   /** Optional DB persistence hook invoked right after Storage upload finishes. If it fails, uploaded URL is preserved for 1-click DB retry. */
   onPersistUrl?: (url: string, thumbUrl?: string) => Promise<void>;
   /** Notifies parent form while upload or DB persist is in flight so premature submits are blocked. */
   onBusyChange?: (busy: boolean) => void;
+  /** Optional callback notifying parent of upload error cause/code for advanced guidance UI. */
+  onUploadError?: (info: { code: string; cause: StorageErrorCause; message: string } | null) => void;
   previewVariant?: 'avatar' | 'banner' | 'card' | 'square';
   maxDimension?: number;
+  maxFileSizeBytes?: number;
   disabled?: boolean;
   allowUrlInput?: boolean;
   compact?: boolean;
@@ -61,10 +68,13 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   value,
   onChange,
   onThumbnailChange,
+  onUploadResult,
   onPersistUrl,
   onBusyChange,
+  onUploadError,
   previewVariant = 'card',
   maxDimension,
+  maxFileSizeBytes,
   disabled = false,
   allowUrlInput = false,
   compact = false,
@@ -76,12 +86,15 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const controllerRef = useRef<UploadController<string> | null>(null);
   const lastFileRef = useRef<File | null>(null);
+  const lastSuccessSignatureRef = useRef<string>('');
   const uploadLockRef = useRef(false);
   const localObjectUrlRef = useRef<string | null>(null);
 
   const [phase, setPhase] = useState<FieldPhase>('idle');
   const [progress, setProgress] = useState<ImageUploadProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [errorCode, setErrorCode] = useState<string>('');
+  const [statusNotice, setStatusNotice] = useState<string>('');
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string>('');
   const [uploadedPendingUrl, setUploadedPendingUrl] = useState<string>('');
   const [uploadedPendingThumbUrl, setUploadedPendingThumbUrl] = useState<string>('');
@@ -127,6 +140,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       setUploadedPendingUrl('');
       setUploadedPendingThumbUrl('');
       setPhase('success');
+      setStatusNotice('আপনার ছবি সফলভাবে আপলোড হয়েছে।');
       revokeLocalPreview();
       return;
     }
@@ -143,11 +157,13 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       setUploadedPendingUrl('');
       setUploadedPendingThumbUrl('');
       setErrorMsg('');
+      setErrorCode('');
       setPhase('success');
+      setStatusNotice('আপনার ছবি সফলভাবে আপলোড ও সংরক্ষণ হয়েছে।');
       setProgress({
         percent: 100,
         stage: 'completed',
-        message: 'আপনার ছবি সফলভাবে আপলোড ও সংরক্ষণ হয়েছে',
+        message: 'আপনার ছবি সফলভাবে আপলোড ও সংরক্ষণ হয়েছে।',
       });
       revokeLocalPreview();
     } catch (err) {
@@ -161,12 +177,29 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
 
   const startUploadForFile = async (file: File) => {
     if (uploadLockRef.current || disabled) return;
+
+    const fileSignature = `${file.name}:${file.size}:${file.lastModified}`;
+    if (
+      phase === 'success' &&
+      value &&
+      isPersistentRemoteMediaUrl(value) &&
+      lastSuccessSignatureRef.current === fileSignature
+    ) {
+      setErrorMsg('');
+      setErrorCode('');
+      setStatusNotice('এই ছবিটি ইতিমধ্যেই সফলভাবে আপলোড করা হয়েছে।');
+      return;
+    }
+
     uploadLockRef.current = true;
     lastFileRef.current = file;
     setErrorMsg('');
+    setErrorCode('');
+    setStatusNotice('');
     setUploadedPendingUrl('');
+    onUploadError?.(null);
 
-    // Show instant local preview via Object URL
+    // Show instant local preview via Object URL while uploading (never overwrites saved `value` unless upload succeeds)
     revokeLocalPreview();
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       const objUrl = URL.createObjectURL(file);
@@ -186,6 +219,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       file,
       folder,
       maxDimension,
+      maxFileSizeBytes,
       onProgress: (p) => {
         setProgress(p);
       },
@@ -193,33 +227,46 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
         uploadedThumbUrl = thumbUrl;
         onThumbnailChange?.(thumbUrl);
       },
+      onUploadComplete: (meta) => {
+        onUploadResult?.(meta);
+      },
     });
     controllerRef.current = controller;
 
     try {
       const remoteUrl = await controller.promise;
       controllerRef.current = null;
+      lastSuccessSignatureRef.current = fileSignature;
       onChange(remoteUrl);
       uploadLockRef.current = false;
       await persistUploadedUrl(remoteUrl, uploadedThumbUrl || undefined);
     } catch (err) {
       controllerRef.current = null;
       uploadLockRef.current = false;
+      // Restore previous logo preview immediately on cancel OR failure
+      revokeLocalPreview();
+
       const isCancelled =
         err instanceof StorageUploadError && err.category === 'cancelled';
       if (isCancelled) {
         setPhase('cancelled');
         setErrorMsg('আপলোড প্রক্রিয়া বাতিল করা হয়েছে।');
-        revokeLocalPreview();
+        setErrorCode('r2/canceled');
         return;
       }
+
       const navOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
       const msg =
         err instanceof StorageUploadError
           ? err.userMessageBn
           : getUploadOrWriteErrorMessage(err, 'upload', navOnline);
+      const code = err instanceof StorageUploadError ? err.code : 'r2/unknown';
+      const cause = err instanceof StorageUploadError ? err.causeKind : 'unknown';
+
       setPhase('upload_error');
       setErrorMsg(msg);
+      setErrorCode(code);
+      onUploadError?.({ code, cause, message: msg });
     }
   };
 
@@ -255,11 +302,15 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     if (isBusy) return;
     revokeLocalPreview();
     lastFileRef.current = null;
+    lastSuccessSignatureRef.current = '';
     setUploadedPendingUrl('');
     setUploadedPendingThumbUrl('');
     setPhase('idle');
     setProgress(null);
     setErrorMsg('');
+    setErrorCode('');
+    setStatusNotice('');
+    onUploadError?.(null);
     onChange('');
     onThumbnailChange?.('');
   };
@@ -272,6 +323,10 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       return;
     }
     setErrorMsg('');
+    setErrorCode('');
+    setStatusNotice('বৈধ বাহ্যিক HTTPS ছবির লিংক যুক্ত করা হয়েছে।');
+    lastSuccessSignatureRef.current = '';
+    onUploadError?.(null);
     onChange(clean);
     setUrlDraft('');
     if (onPersistUrl) {
@@ -385,13 +440,19 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
 
         {/* Live Upload Progress Bar */}
         {(phase === 'uploading' || phase === 'saving_db') && (
-          <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2 shadow-2xs">
+          <div
+            data-testid="image-upload-progress"
+            className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2 shadow-2xs"
+          >
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-emerald-800 flex items-center gap-1.5">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600 shrink-0" />
                 {progress?.message || 'আপলোড হচ্ছে...'}
               </span>
-              <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
+              <span
+                data-testid="image-upload-percent"
+                className="font-extrabold text-emerald-700 tabular-nums shrink-0"
+              >
                 {toBengaliNumber(pct)}%
               </span>
             </div>
@@ -418,23 +479,42 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
 
         {/* Confirmed Success State (Only after real Storage upload + optional DB save completes) */}
         {phase === 'success' && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          <div
+            role="status"
+            data-testid="image-upload-success"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold"
+          >
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              {onPersistUrl
-                ? '✓ আপনার ছবি সফলভাবে আপলোড ও সংরক্ষণ হয়েছে'
-                : '✓ আপনার ছবি সফলভাবে আপলোড হয়েছে'}
+              {statusNotice ||
+                (onPersistUrl
+                  ? 'আপনার ছবি সফলভাবে আপলোড ও সংরক্ষণ হয়েছে।'
+                  : 'আপনার ছবি সফলভাবে আপলোড হয়েছে।')}
             </span>
           </div>
         )}
 
         {/* Upload Error + Retry Upload */}
         {(phase === 'upload_error' || phase === 'cancelled') && errorMsg && (
-          <div className="rounded-xl bg-red-50 border border-red-200 p-3 space-y-2">
-            <p className="text-xs font-bold text-red-700 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </p>
+          <div
+            role="alert"
+            data-testid="image-upload-error"
+            className="rounded-xl bg-red-50 border border-red-200 p-3 space-y-2"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </p>
+              <div className="pl-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-red-600">
+                {errorCode && (
+                  <span className="font-mono bg-red-100/80 px-1.5 py-0.5 rounded">
+                    ত্রুটি কোড: {errorCode}
+                  </span>
+                )}
+                {value && <span>পূর্বের সংরক্ষিত ছবিটি অপরিবর্তিত রয়েছে।</span>}
+              </div>
+            </div>
             <button
               type="button"
               onClick={handleRetryUpload}
