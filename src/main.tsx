@@ -44,7 +44,7 @@ async function syncServiceWorkerSafely() {
     if ('caches' in window) {
       const cacheKeys = await caches.keys();
       for (const key of cacheKeys) {
-        if (disableSwHere || (key.includes('workbox-precache') && !key.includes('saudas-v6'))) {
+        if (disableSwHere || (key.includes('workbox-precache') && !key.includes('saudas-v7'))) {
           await caches.delete(key);
           logStartupDiagnostic('service_worker', 'Purged stale service worker cache', { key });
         }

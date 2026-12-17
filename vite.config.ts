@@ -107,7 +107,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'saudas-v6',
+          cacheId: 'saudas-v7',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

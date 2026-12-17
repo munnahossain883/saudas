@@ -203,6 +203,21 @@ export function resolveRouteSeoMetadata(pathname: string): RouteSeoMetadata {
     };
   }
 
+  if (
+    path === '/reset-password' ||
+    path === '/auth/action' ||
+    path.startsWith('/auth/action/') ||
+    path === '/__/auth/action'
+  ) {
+    return {
+      title: 'নতুন পাসওয়ার্ড সেট ও অ্যাকাউন্ট যাচাই | সাউদাস (SAUDAS)',
+      description:
+        'সাউদাস পোর্টাল অ্যাকাউন্টের পাসওয়ার্ড রিসেট বা ইমেইল ভেরিফিকেশন নিরাপদে সম্পন্ন করুন।',
+      robots: 'noindex, nofollow',
+      ogType: 'website',
+    };
+  }
+
   return {
     title: SAUDAS_SITE_NAME,
     description:

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { sendEmailVerification } from 'firebase/auth';
+import { Link, useLocation } from 'react-router-dom';
 import {
   CheckCircle2,
   Clock,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MembershipVerificationErrorCard } from '../../components/MembershipVerificationErrorCard';
 import { useApp } from '../../contexts/AppContext';
+import { resendVerificationEmail } from '../../services/authService';
 import { formatBengaliDate, getStatusLabelBn } from '../../utils/logic';
 
 export const ApplicationStatusPage: React.FC = () => {
@@ -30,6 +30,9 @@ export const ApplicationStatusPage: React.FC = () => {
     contactSettings,
     addToast,
   } = useApp();
+  const location = useLocation();
+  const emailVerifiedJustNow =
+    new URLSearchParams(location.search).get('emailVerified') === '1';
   const [resendingVerification, setResendingVerification] = useState(false);
 
   if (!authReady || (firebaseUser && membershipLoading)) {
@@ -72,7 +75,7 @@ export const ApplicationStatusPage: React.FC = () => {
   const handleResendVerification = async () => {
     setResendingVerification(true);
     try {
-      await sendEmailVerification(firebaseUser);
+      await resendVerificationEmail(firebaseUser);
       addToast({
         type: 'success',
         title: 'ভেরিফিকেশন ইমেইল পাঠানো হয়েছে',
@@ -107,6 +110,17 @@ export const ApplicationStatusPage: React.FC = () => {
             </Link>
           )}
         </div>
+
+        {/* Email Verified confirmation banner */}
+        {emailVerifiedJustNow && firebaseUser.emailVerified && (
+          <div
+            role="status"
+            className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-2.5 text-xs sm:text-sm text-emerald-900 font-semibold"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>আপনার ইমেইল সফলভাবে ভেরিফাই হয়েছে!</span>
+          </div>
+        )}
 
         {/* Email Verification Banner if not verified */}
         {firebaseUser.email && !firebaseUser.emailVerified && (

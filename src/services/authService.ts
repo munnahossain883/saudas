@@ -1,5 +1,8 @@
 import {
+  applyActionCode,
   AuthCredential,
+  checkActionCode,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   getRedirectResult,
   linkWithCredential,
@@ -12,13 +15,39 @@ import {
   signOut,
   updateProfile,
   User,
+  verifyPasswordResetCode,
 } from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase';
+import {
+  ActionCodeErrorKind,
+  buildEmailVerificationActionCodeSettings,
+  buildPasswordResetActionCodeSettings,
+  classifyActionCodeError,
+  extractAuthErrorCode,
+  mapAuthErrorCodeToBengali,
+} from '../utils/logic';
 import { cacheService } from './cacheService';
 import { ensureRegisteredUserAccountDoc } from './firestoreService';
 
 let pendingGoogleLinkCredential: AuthCredential | null = null;
 let pendingGoogleLinkEmail: string | null = null;
+
+// Prevent React StrictMode double-mounts or rapid re-renders from double-firing single-use oobCode requests
+const inFlightVerifyResetMap = new Map<string, Promise<string>>();
+const inFlightApplyActionMap = new Map<string, Promise<void>>();
+const completedEmailVerifyCodes = new Set<string>();
+
+export class AuthServiceError extends Error {
+  readonly code: string;
+  readonly actionKind?: ActionCodeErrorKind;
+
+  constructor(message: string, code = '', actionKind?: ActionCodeErrorKind) {
+    super(message);
+    this.name = 'AuthServiceError';
+    this.code = code;
+    this.actionKind = actionKind;
+  }
+}
 
 export class AccountExistsWithDifferentCredentialError extends Error {
   readonly code = 'auth/account-exists-with-different-credential';
@@ -40,34 +69,40 @@ export function clearPendingLinkCredential(): void {
   pendingGoogleLinkEmail = null;
 }
 
-export function mapAuthErrorToBengali(error: unknown): string {
-  const code = (error as { code?: string })?.code || '';
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-      return 'সাইন-ইন পপআপটি বন্ধ করা হয়েছে। আবার চেষ্টা করুন।';
-    case 'auth/popup-blocked':
-      return 'ব্রাউজার পপআপ ব্লক করেছে। রিডাইরেক্টের মাধ্যমে আবার চেষ্টা করুন অথবা পপআপ অনুমতি দিন।';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে যাচাই করে আবার চেষ্টা করুন।';
-    case 'auth/email-already-in-use':
-      return 'এই ইমেইল ঠিকানাটি দিয়ে ইতোমধ্যে একটি অ্যাকাউন্ট তৈরি করা হয়েছে। অনুগ্রহ করে লগইন করুন।';
-    case 'auth/account-exists-with-different-credential':
-      return 'এই ইমেইল দিয়ে পূর্বে ইমেইল ও পাসওয়ার্ড অ্যাকাউন্ট তৈরি করা হয়েছে। অনুগ্রহ করে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করলে আপনার Google অ্যাকাউন্ট নিরাপদে সংযুক্ত হয়ে যাবে।';
-    case 'auth/weak-password':
-      return 'পাসওয়ার্ডটি অত্যন্ত দুর্বল। অন্তত ৬ অক্ষরের শক্তিশালী পাসওয়ার্ড দিন।';
-    case 'auth/invalid-email':
-      return 'অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।';
-    case 'auth/operation-not-allowed':
-      return 'এই লগইন পদ্ধতিটি বর্তমানে সক্রিয় নয়। অনুগ্রহ করে Google দিয়ে সাইন-ইন ব্যবহার করুন।';
-    case 'auth/too-many-requests':
-      return 'অতিরিক্ত চেষ্টার কারণে সাময়িকভাবে লগইন স্থগিত আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।';
-    case 'auth/network-request-failed':
-      return 'ইন্টারনেট সংযোগ বিচ্ছিন্ন। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
-    default:
-      return error instanceof Error ? error.message : 'অথেনটিকেশন প্রক্রিয়ায় একটি ত্রুটি হয়েছে।';
+export function setAuthActionLanguage(lang?: string | null): void {
+  const safeLang = (lang || 'bn').trim() || 'bn';
+  try {
+    auth.languageCode = safeLang;
+  } catch {
+    // Ignore read-only environments
   }
+}
+
+export function mapAuthErrorToBengali(error: unknown): string {
+  const code = extractAuthErrorCode(error);
+  const fallback =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown })?.message === 'string'
+      ? String((error as { message?: string }).message)
+      : '';
+  return mapAuthErrorCodeToBengali(code, fallback);
+}
+
+function toAuthServiceError(error: unknown): AuthServiceError {
+  if (error instanceof AuthServiceError) return error;
+  const code = extractAuthErrorCode(error);
+  const message = mapAuthErrorToBengali(error);
+  const actionKind = code ? classifyActionCodeError(code) : undefined;
+  return new AuthServiceError(message, code, actionKind);
+}
+
+function getRuntimeOrigin(originOverride?: string): string {
+  if (originOverride && originOverride.trim()) return originOverride.trim();
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'https://saudas.online';
 }
 
 function captureCollisionError(error: unknown): AccountExistsWithDifferentCredentialError | null {
@@ -100,7 +135,7 @@ export async function signInWithGoogle(): Promise<User | null> {
     if (collision) {
       throw collision;
     }
-    const code = (error as { code?: string })?.code || '';
+    const code = extractAuthErrorCode(error);
     if (
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
@@ -108,7 +143,7 @@ export async function signInWithGoogle(): Promise<User | null> {
       await signInWithRedirect(auth, googleProvider);
       return null;
     }
-    throw new Error(mapAuthErrorToBengali(error));
+    throw toAuthServiceError(error);
   }
 }
 
@@ -172,7 +207,7 @@ export async function signInWithEmail(
 
     return { user: result.user, linkedGoogle, needsEmailVerificationForLink };
   } catch (error) {
-    throw new Error(mapAuthErrorToBengali(error));
+    throw toAuthServiceError(error);
   }
 }
 
@@ -190,33 +225,164 @@ export async function registerWithEmail(
       console.warn('Email register user tracking warning:', err);
     });
     try {
-      await sendEmailVerification(result.user);
-    } catch {
-      // Verification email best-effort
+      const actionSettings = buildEmailVerificationActionCodeSettings(getRuntimeOrigin());
+      await sendEmailVerification(result.user, actionSettings);
+    } catch (verifyErr) {
+      const code = extractAuthErrorCode(verifyErr);
+      if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+        try {
+          await sendEmailVerification(result.user);
+        } catch {
+          // Verification email best-effort
+        }
+      }
     }
     return result.user;
   } catch (error) {
-    throw new Error(mapAuthErrorToBengali(error));
+    throw toAuthServiceError(error);
   }
 }
 
 export async function resendVerificationEmail(user?: User | null): Promise<void> {
   const target = user || auth.currentUser;
   if (!target) {
-    throw new Error('ভেরিফিকেশন ইমেইল পাঠাতে প্রথমে লগইন করুন।');
+    throw new AuthServiceError(
+      'ভেরিফিকেশন ইমেইল পাঠাতে প্রথমে লগইন করুন।',
+      'auth/unauthenticated'
+    );
   }
+  const actionSettings = buildEmailVerificationActionCodeSettings(getRuntimeOrigin());
   try {
-    await sendEmailVerification(target);
+    await sendEmailVerification(target, actionSettings);
   } catch (error) {
-    throw new Error(mapAuthErrorToBengali(error));
+    const code = extractAuthErrorCode(error);
+    if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+      try {
+        await sendEmailVerification(target);
+        return;
+      } catch (fallbackErr) {
+        throw toAuthServiceError(fallbackErr);
+      }
+    }
+    throw toAuthServiceError(error);
   }
 }
 
-export async function requestPasswordReset(email: string): Promise<void> {
+export async function requestPasswordReset(email: string, originOverride?: string): Promise<void> {
+  const cleanEmail = email.trim();
+  const actionSettings = buildPasswordResetActionCodeSettings(getRuntimeOrigin(originOverride));
   try {
-    await sendPasswordResetEmail(auth, email.trim());
+    await sendPasswordResetEmail(auth, cleanEmail, actionSettings);
   } catch (error) {
-    throw new Error(mapAuthErrorToBengali(error));
+    const code = extractAuthErrorCode(error);
+    if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+      try {
+        await sendPasswordResetEmail(auth, cleanEmail);
+        return;
+      } catch (fallbackErr) {
+        throw toAuthServiceError(fallbackErr);
+      }
+    }
+    throw toAuthServiceError(error);
+  }
+}
+
+export async function verifyPasswordResetActionCode(oobCode: string): Promise<string> {
+  const cleanCode = oobCode.trim();
+  if (!cleanCode) {
+    throw new AuthServiceError(
+      'পাসওয়ার্ড রিসেট কোডটি পাওয়া যায়নি বা অকার্যকর। অনুগ্রহ করে নতুন রিসেট লিংক সংগ্রহ করুন।',
+      'auth/invalid-action-code',
+      'used_or_invalid'
+    );
+  }
+
+  const existing = inFlightVerifyResetMap.get(cleanCode);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = verifyPasswordResetCode(auth, cleanCode)
+    .catch((error) => {
+      throw toAuthServiceError(error);
+    })
+    .finally(() => {
+      inFlightVerifyResetMap.delete(cleanCode);
+    });
+
+  inFlightVerifyResetMap.set(cleanCode, promise);
+  return promise;
+}
+
+export async function completePasswordResetWithCode(
+  oobCode: string,
+  newPassword: string
+): Promise<void> {
+  const cleanCode = oobCode.trim();
+  if (!cleanCode) {
+    throw new AuthServiceError(
+      'পাসওয়ার্ড রিসেট কোডটি পাওয়া যায়নি বা অকার্যকর। অনুগ্রহ করে নতুন রিসেট লিংক সংগ্রহ করুন।',
+      'auth/invalid-action-code',
+      'used_or_invalid'
+    );
+  }
+  try {
+    await confirmPasswordReset(auth, cleanCode, newPassword);
+    inFlightVerifyResetMap.delete(cleanCode);
+  } catch (error) {
+    throw toAuthServiceError(error);
+  }
+}
+
+export async function applyEmailActionCode(oobCode: string): Promise<void> {
+  const cleanCode = oobCode.trim();
+  if (!cleanCode) {
+    throw new AuthServiceError(
+      'ভেরিফিকেশন কোডটি পাওয়া যায়নি বা অকার্যকর।',
+      'auth/invalid-action-code',
+      'used_or_invalid'
+    );
+  }
+
+  if (completedEmailVerifyCodes.has(cleanCode)) {
+    return;
+  }
+
+  const existing = inFlightApplyActionMap.get(cleanCode);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = applyActionCode(auth, cleanCode)
+    .then(() => {
+      completedEmailVerifyCodes.add(cleanCode);
+    })
+    .catch((error) => {
+      throw toAuthServiceError(error);
+    })
+    .finally(() => {
+      inFlightApplyActionMap.delete(cleanCode);
+    });
+
+  inFlightApplyActionMap.set(cleanCode, promise);
+  return promise;
+}
+
+export async function applyRecoverEmailActionCode(oobCode: string): Promise<string | null> {
+  const cleanCode = oobCode.trim();
+  if (!cleanCode) {
+    throw new AuthServiceError(
+      'ইমেইল পুনরুদ্ধার কোডটি পাওয়া যায়নি বা অকার্যকর।',
+      'auth/invalid-action-code',
+      'used_or_invalid'
+    );
+  }
+  try {
+    const info = await checkActionCode(auth, cleanCode);
+    await applyActionCode(auth, cleanCode);
+    return info.data.email || null;
+  } catch (error) {
+    throw toAuthServiceError(error);
   }
 }
 
@@ -227,4 +393,3 @@ export async function logoutCurrentUser(): Promise<void> {
   cacheService.purgeUserScopedCache();
   await signOut(auth);
 }
-

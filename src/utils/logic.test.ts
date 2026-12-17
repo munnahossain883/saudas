@@ -3723,3 +3723,110 @@ test('IMAGE PRELOAD CACHE & CACHE SERVICE: Stable asset cache reuse, logo fallba
     Object.defineProperty(globalThis, 'localStorage', { value: prevLocalStorage, configurable: true });
   }
 });
+
+import {
+  buildEmailVerificationActionCodeSettings,
+  buildPasswordResetActionCodeSettings,
+  classifyActionCodeError,
+  evaluatePasswordStrength,
+  extractAuthErrorCode,
+  mapAuthErrorCodeToBengali,
+  parseAuthActionParams,
+  resolveSafeContinuePath,
+} from './logic';
+
+test('FIREBASE AUTH ERROR MAPPING: Distinguishes every SDK & Identity Toolkit error in clear Bengali', () => {
+  assert.equal(extractAuthErrorCode({ code: 'auth/operation-not-allowed' }), 'auth/operation-not-allowed');
+  assert.equal(extractAuthErrorCode(new Error('PASSWORD_LOGIN_DISABLED')), 'auth/operation-not-allowed');
+  assert.equal(extractAuthErrorCode(new Error('EXPIRED_OOB_CODE')), 'auth/expired-action-code');
+  assert.equal(extractAuthErrorCode(new Error('INVALID_OOB_CODE')), 'auth/invalid-action-code');
+  assert.equal(extractAuthErrorCode(new Error('USER_DISABLED')), 'auth/user-disabled');
+  assert.equal(extractAuthErrorCode(new Error('INVALID_LOGIN_CREDENTIALS')), 'auth/invalid-credential');
+  assert.equal(extractAuthErrorCode(new Error('TOO_MANY_ATTEMPTS_TRY_LATER')), 'auth/too-many-requests');
+
+  // Distinct Bengali error messages (user-not-found vs wrong-password vs invalid-credential vs disabled vs operation-not-allowed)
+  const msgNotFound = mapAuthErrorCodeToBengali('auth/user-not-found');
+  const msgWrongPass = mapAuthErrorCodeToBengali('auth/wrong-password');
+  const msgInvalidCred = mapAuthErrorCodeToBengali('auth/invalid-credential');
+  const msgDisabled = mapAuthErrorCodeToBengali('auth/user-disabled');
+  const msgOpNotAllowed = mapAuthErrorCodeToBengali('auth/operation-not-allowed');
+  const msgExpiredCode = mapAuthErrorCodeToBengali('auth/expired-action-code');
+  const msgInvalidCode = mapAuthErrorCodeToBengali('auth/invalid-action-code');
+
+  assert.notEqual(msgNotFound, msgWrongPass);
+  assert.notEqual(msgWrongPass, msgDisabled);
+  assert.ok(msgNotFound.includes('খুঁজে পাওয়া যায়নি'));
+  assert.ok(msgWrongPass.includes('পাসওয়ার্ডটি সঠিক নয়'));
+  assert.ok(msgInvalidCred.includes('ইমেইল অথবা পাসওয়ার্ড সঠিক নয়'));
+  assert.ok(msgDisabled.includes('নিষ্ক্রিয়'));
+  assert.ok(msgOpNotAllowed.includes('Email/Password'));
+  assert.ok(msgExpiredCode.includes('মেয়াদ শেষ'));
+  assert.ok(msgInvalidCode.includes('ইতোমধ্যেই ব্যবহার'));
+
+  assert.equal(classifyActionCodeError('auth/expired-action-code'), 'expired');
+  assert.equal(classifyActionCodeError('auth/invalid-action-code'), 'used_or_invalid');
+  assert.equal(classifyActionCodeError('auth/user-disabled'), 'disabled');
+  assert.equal(classifyActionCodeError('auth/operation-not-allowed'), 'provider_disabled');
+  assert.equal(classifyActionCodeError('auth/too-many-requests'), 'too_many_requests');
+  assert.equal(classifyActionCodeError('auth/network-request-failed'), 'network');
+});
+
+test('PASSWORD RESET ACTION PARAMS, SETTINGS & OPEN-REDIRECT GUARD: Validates continueUrl, parses hash/query, and scores passwords', () => {
+  // 1. ActionCodeSettings
+  const prodSettings = buildPasswordResetActionCodeSettings('https://saudas.online');
+  assert.equal(prodSettings.url, 'https://saudas.online/login?passwordReset=success');
+  assert.equal(prodSettings.handleCodeInApp, false);
+
+  const localSettings = buildPasswordResetActionCodeSettings('http://localhost:3000');
+  assert.equal(localSettings.url, 'http://localhost:3000/login?passwordReset=success');
+
+  const verifySettings = buildEmailVerificationActionCodeSettings('https://saudas.online');
+  assert.equal(verifySettings.url, 'https://saudas.online/application-status?emailVerified=1');
+
+  // Unsafe origin falls back to canonical saudas.online
+  const unsafeFallback = buildPasswordResetActionCodeSettings('javascript:alert(1)');
+  assert.equal(unsafeFallback.url, 'https://saudas.online/login?passwordReset=success');
+
+  // 2. Query + hash parsing (all 5 Firebase action parameters)
+  const parsedQuery = parseAuthActionParams(
+    '?mode=resetPassword&oobCode=ABC_123&apiKey=AIzaTestKey99&continueUrl=https%3A%2F%2Fsaudas.online%2Flogin%3FpasswordReset%3Dsuccess&lang=bn'
+  );
+  assert.equal(parsedQuery.mode, 'resetPassword');
+  assert.equal(parsedQuery.oobCode, 'ABC_123');
+  assert.equal(parsedQuery.apiKey, 'AIzaTestKey99');
+  assert.equal(parsedQuery.continueUrl, 'https://saudas.online/login?passwordReset=success');
+  assert.equal(parsedQuery.lang, 'bn');
+
+  const parsedHash = parseAuthActionParams('', '#/reset-password?mode=verifyEmail&oobCode=XYZ_999&lang=en');
+  assert.equal(parsedHash.mode, 'verifyEmail');
+  assert.equal(parsedHash.oobCode, 'XYZ_999');
+  assert.equal(parsedHash.lang, 'en');
+
+  assert.equal(resolveRouteSeoMetadata('/auth/action').robots, 'noindex, nofollow');
+  assert.equal(resolveRouteSeoMetadata('/auth/action/callback').robots, 'noindex, nofollow');
+  assert.equal(resolveRouteSeoMetadata('/__/auth/action').robots, 'noindex, nofollow');
+  assert.equal(resolveRouteSeoMetadata('/reset-password').robots, 'noindex, nofollow');
+
+  // 3. Open-redirect protection on continueUrl
+  assert.equal(
+    resolveSafeContinuePath('https://saudas.online/login?passwordReset=success', 'https://saudas.online'),
+    '/login?passwordReset=success'
+  );
+  assert.equal(
+    resolveSafeContinuePath('http://localhost:3000/dashboard', 'http://localhost:3000'),
+    '/dashboard'
+  );
+  assert.equal(resolveSafeContinuePath('https://evil.example.com/phish', 'https://saudas.online'), null);
+  assert.equal(resolveSafeContinuePath('//evil.example.com/phish', 'https://saudas.online'), null);
+  assert.equal(resolveSafeContinuePath('javascript:alert(1)', 'https://saudas.online'), null);
+
+  // 4. Password strength evaluation
+  assert.equal(evaluatePasswordStrength('').score, 0);
+  assert.equal(evaluatePasswordStrength('12345').isValidForSubmit, false);
+  assert.equal(evaluatePasswordStrength('12345').score, 1);
+  assert.equal(evaluatePasswordStrength('abcdef').isValidForSubmit, true);
+  assert.equal(evaluatePasswordStrength('abcdef').score, 2);
+  assert.equal(evaluatePasswordStrength('saudas2026').score, 3);
+  assert.equal(evaluatePasswordStrength('Saudas@2026!').score, 4);
+});
+

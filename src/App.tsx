@@ -5,6 +5,7 @@ import { RouteFallbackSkeleton } from './components/SkeletonCard';
 import { SeoHead } from './components/SeoHead';
 import { useApp } from './contexts/AppContext';
 import { MainLayout } from './layouts/MainLayout';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
 import { HomePage } from './pages/public/HomePage';
 
 const AdminLayout = lazy(() =>
@@ -249,6 +250,10 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/auth/action" element={<ResetPasswordPage />} />
+            <Route path="/auth/action/*" element={<ResetPasswordPage />} />
+            <Route path="/__/auth/action" element={<ResetPasswordPage />} />
             <Route path="/application-status" element={<ApplicationStatusPage />} />
 
             {/* Member Portal */}

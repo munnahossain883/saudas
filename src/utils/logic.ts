@@ -4121,3 +4121,397 @@ export function resolveMemberPhotoAsset(
   return { src, fullSrc, thumbSrc, version };
 }
 
+// ---------------------------------------------------------------------------
+// Firebase Authentication, Password Reset & Action Code Helpers
+// ---------------------------------------------------------------------------
+
+export type ActionCodeErrorKind =
+  | 'expired'
+  | 'used_or_invalid'
+  | 'disabled'
+  | 'provider_disabled'
+  | 'too_many_requests'
+  | 'network'
+  | 'generic';
+
+export interface ParsedAuthActionParams {
+  mode: string;
+  oobCode: string;
+  continueUrl: string;
+  lang: string;
+  apiKey: string;
+}
+
+export interface PasswordStrengthEvaluation {
+  score: 0 | 1 | 2 | 3 | 4;
+  labelBn: string;
+  barColorClass: string;
+  textColorClass: string;
+  hasMinLength: boolean;
+  hasRecommendedLength: boolean;
+  hasLetter: boolean;
+  hasDigit: boolean;
+  hasSymbol: boolean;
+  isValidForSubmit: boolean;
+}
+
+const DEFAULT_SAUDAS_AUTH_ORIGIN = 'https://saudas.online';
+
+const TRUSTED_SAUDAS_HOSTS = new Set<string>([
+  'saudas.online',
+  'www.saudas.online',
+  'saudas.ai.studio',
+  'graphite-aquifer-b5v9p.firebaseapp.com',
+  'graphite-aquifer-b5v9p.web.app',
+  'localhost',
+  '127.0.0.1',
+]);
+
+/**
+ * Normalizes both Firebase Web SDK error codes (`auth/invalid-credential`)
+ * and Identity Toolkit REST error strings (`PASSWORD_LOGIN_DISABLED`, `EXPIRED_OOB_CODE`, etc.).
+ */
+export function extractAuthErrorCode(error: unknown): string {
+  if (!error) return '';
+  const rawCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const rawMsg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : typeof error === 'string'
+      ? error
+      : '';
+
+  const combined = `${rawCode} ${rawMsg}`.trim();
+  if (rawCode.startsWith('auth/')) {
+    return rawCode.toLowerCase();
+  }
+
+  const upper = combined.toUpperCase();
+  if (upper.includes('PASSWORD_LOGIN_DISABLED') || upper.includes('OPERATION_NOT_ALLOWED')) {
+    return 'auth/operation-not-allowed';
+  }
+  if (upper.includes('EMAIL_NOT_FOUND') || upper.includes('USER_NOT_FOUND')) {
+    return 'auth/user-not-found';
+  }
+  if (upper.includes('INVALID_PASSWORD') || upper.includes('WRONG_PASSWORD')) {
+    return 'auth/wrong-password';
+  }
+  if (upper.includes('INVALID_LOGIN_CREDENTIALS') || upper.includes('INVALID_CREDENTIAL')) {
+    return 'auth/invalid-credential';
+  }
+  if (upper.includes('USER_DISABLED')) {
+    return 'auth/user-disabled';
+  }
+  if (upper.includes('EXPIRED_OOB_CODE') || upper.includes('EXPIRED_ACTION_CODE')) {
+    return 'auth/expired-action-code';
+  }
+  if (upper.includes('INVALID_OOB_CODE') || upper.includes('INVALID_ACTION_CODE')) {
+    return 'auth/invalid-action-code';
+  }
+  if (upper.includes('EMAIL_EXISTS') || upper.includes('EMAIL_ALREADY_IN_USE')) {
+    return 'auth/email-already-in-use';
+  }
+  if (upper.includes('WEAK_PASSWORD')) {
+    return 'auth/weak-password';
+  }
+  if (upper.includes('INVALID_EMAIL')) {
+    return 'auth/invalid-email';
+  }
+  if (upper.includes('TOO_MANY_ATTEMPTS_TRY_LATER') || upper.includes('TOO_MANY_REQUESTS')) {
+    return 'auth/too-many-requests';
+  }
+  if (upper.includes('UNAUTHORIZED_CONTINUE_URI') || upper.includes('UNAUTHORIZED_DOMAIN')) {
+    return 'auth/unauthorized-continue-uri';
+  }
+  if (upper.includes('INVALID_CONTINUE_URI')) {
+    return 'auth/invalid-continue-uri';
+  }
+  if (upper.includes('NETWORK_REQUEST_FAILED') || upper.includes('FAILED TO FETCH')) {
+    return 'auth/network-request-failed';
+  }
+  return rawCode.toLowerCase();
+}
+
+/**
+ * Distinct, user-friendly Bengali error messages for every Firebase Authentication error case.
+ */
+export function mapAuthErrorCodeToBengali(code: string, fallbackMessage?: string): string {
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Google সাইন-ইন পপআপটি বন্ধ করা হয়েছে। লগইন করতে অনুগ্রহ করে আবার চেষ্টা করুন।';
+    case 'auth/popup-blocked':
+      return 'ব্রাউজার পপআপ ব্লক করেছে। অনুগ্রহ করে পপআপ অনুমতি দিন অথবা রিডাইরেক্ট সাইন-ইন সম্পন্ন করুন।';
+    case 'auth/cancelled-popup-request':
+      return 'পূর্ববর্তী সাইন-ইন অনুরোধটি বাতিল হয়েছে। অনুগ্রহ করে একবার ক্লিক করে আবার চেষ্টা করুন।';
+    case 'auth/user-not-found':
+      return 'এই ইমেইল ঠিকানায় কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি। নতুন অ্যাকাউন্ট তৈরি করতে রেজিস্টার করুন।';
+    case 'auth/wrong-password':
+      return 'পাসওয়ার্ডটি সঠিক নয়। সঠিক পাসওয়ার্ড দিন অথবা "পাসওয়ার্ড ভুলে গেছেন?" থেকে রিসেট করুন।';
+    case 'auth/invalid-credential':
+      return 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে তথ্য যাচাই করে পুনরায় চেষ্টা করুন অথবা পাসওয়ার্ড রিসেট করুন।';
+    case 'auth/user-disabled':
+      return 'এই অ্যাকাউন্টটি সাময়িকভাবে নিষ্ক্রিয় করা হয়েছে। সহায়তার জন্য SAUDAS অ্যাডমিনের সাথে যোগাযোগ করুন।';
+    case 'auth/email-already-in-use':
+      return 'এই ইমেইল ঠিকানাটি দিয়ে ইতোমধ্যে একটি অ্যাকাউন্ট তৈরি করা হয়েছে। অনুগ্রহ করে লগইন করুন।';
+    case 'auth/account-exists-with-different-credential':
+      return 'এই ইমেইল দিয়ে পূর্বে ইমেইল ও পাসওয়ার্ড অ্যাকাউন্ট তৈরি করা হয়েছে। ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করলে Google অ্যাকাউন্ট স্বয়ংক্রিয়ভাবে সংযুক্ত হয়ে যাবে।';
+    case 'auth/weak-password':
+      return 'পাসওয়ার্ডটি অত্যন্ত দুর্বল। অন্তত ৬ অক্ষরের শক্তিশালী পাসওয়ার্ড দিন।';
+    case 'auth/missing-password':
+      return 'অনুগ্রহ করে আপনার পাসওয়ার্ড লিখুন।';
+    case 'auth/invalid-email':
+      return 'অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।';
+    case 'auth/operation-not-allowed':
+      return 'Firebase Authentication-এ ইমেইল ও পাসওয়ার্ড লগইন পদ্ধতিটি বর্তমানে সক্রিয় নেই। অ্যাডমিনকে Firebase Console > Authentication > Sign-in method থেকে Email/Password চালু করতে হবে। আপাতত নিচে Google দিয়ে সাইন-ইন ব্যবহার করতে পারেন।';
+    case 'auth/too-many-requests':
+      return 'অতিরিক্ত বার চেষ্টার কারণে সাময়িকভাবে অনুরোধ স্থগিত রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন অথবা পাসওয়ার্ড রিসেট করুন।';
+    case 'auth/network-request-failed':
+      return 'ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+    case 'auth/expired-action-code':
+      return 'এই পাসওয়ার্ড রিসেট লিংকটির মেয়াদ শেষ হয়ে গেছে। অনুগ্রহ করে নিচ থেকে নতুন রিসেট ইমেইল পাঠান।';
+    case 'auth/invalid-action-code':
+      return 'এই পাসওয়ার্ড রিসেট লিংকটি ইতোমধ্যেই ব্যবহার করা হয়েছে অথবা অকার্যকর হয়ে গেছে। অনুগ্রহ করে নতুন রিসেট ইমেইল পাঠান।';
+    case 'auth/requires-recent-login':
+      return 'নিরাপত্তার স্বার্থে অনুগ্রহ করে পুনরায় লগইন করে আবার চেষ্টা করুন।';
+    case 'auth/unauthorized-continue-uri':
+    case 'auth/invalid-continue-uri':
+      return 'রিডাইরেক্ট ডোমেইনটি অনুমোদিত নয়। অনুগ্রহ করে মূল ডোমেইন থেকে আবার চেষ্টা করুন।';
+    default:
+      return fallbackMessage && fallbackMessage.trim()
+        ? fallbackMessage
+        : 'অথেনটিকেশন প্রক্রিয়ায় একটি অপ্রত্যাশিত ত্রুটি হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।';
+  }
+}
+
+export function classifyActionCodeError(code: string): ActionCodeErrorKind {
+  switch (code) {
+    case 'auth/expired-action-code':
+      return 'expired';
+    case 'auth/invalid-action-code':
+      return 'used_or_invalid';
+    case 'auth/user-disabled':
+      return 'disabled';
+    case 'auth/operation-not-allowed':
+      return 'provider_disabled';
+    case 'auth/too-many-requests':
+      return 'too_many_requests';
+    case 'auth/network-request-failed':
+      return 'network';
+    default:
+      return 'generic';
+  }
+}
+
+export function resolveSafeAuthOrigin(rawOrigin?: string | null): string {
+  const trimmed = (rawOrigin || '').trim();
+  if (!trimmed) return DEFAULT_SAUDAS_AUTH_ORIGIN;
+  try {
+    const parsed = new URL(trimmed);
+    const isHttpLocal = parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (parsed.protocol === 'https:' || isHttpLocal) {
+      return parsed.origin;
+    }
+  } catch {
+    // Fallback below
+  }
+  return DEFAULT_SAUDAS_AUTH_ORIGIN;
+}
+
+export function buildPasswordResetActionCodeSettings(origin?: string | null): {
+  url: string;
+  handleCodeInApp: boolean;
+} {
+  const safeOrigin = resolveSafeAuthOrigin(origin);
+  return {
+    url: `${safeOrigin}/login?passwordReset=success`,
+    handleCodeInApp: false,
+  };
+}
+
+export function buildEmailVerificationActionCodeSettings(origin?: string | null): {
+  url: string;
+  handleCodeInApp: boolean;
+} {
+  const safeOrigin = resolveSafeAuthOrigin(origin);
+  return {
+    url: `${safeOrigin}/application-status?emailVerified=1`,
+    handleCodeInApp: false,
+  };
+}
+
+/**
+ * Extracts Firebase action query parameters (`mode`, `oobCode`, `continueUrl`, `lang`)
+ * cleanly from search params (or hash query string fallback if redirected).
+ */
+export function parseAuthActionParams(search = '', hash = ''): ParsedAuthActionParams {
+  const readParams = (raw: string): URLSearchParams => {
+    const cleaned = (raw || '').trim();
+    if (!cleaned) return new URLSearchParams();
+    const qIdx = cleaned.indexOf('?');
+    if (qIdx >= 0) {
+      return new URLSearchParams(cleaned.slice(qIdx + 1));
+    }
+    return new URLSearchParams(cleaned.replace(/^[?#]/, ''));
+  };
+
+  const searchParams = readParams(search);
+  const hashParams = readParams(hash);
+
+  const pick = (key: string): string =>
+    (searchParams.get(key) || hashParams.get(key) || '').trim();
+
+  return {
+    mode: pick('mode'),
+    oobCode: pick('oobCode'),
+    continueUrl: pick('continueUrl'),
+    lang: pick('lang') || 'bn',
+    apiKey: pick('apiKey'),
+  };
+}
+
+/**
+ * Prevents open-redirect vulnerabilities on Firebase `continueUrl` query parameters.
+ * Returns a safe local path (e.g. `/login?passwordReset=success`) or `null` if untrusted.
+ */
+export function resolveSafeContinuePath(
+  continueUrl?: string | null,
+  currentOrigin?: string | null
+): string | null {
+  const raw = (continueUrl || '').trim();
+  if (!raw) return null;
+
+  if (raw.startsWith('/') && !raw.startsWith('//')) {
+    return raw;
+  }
+
+  try {
+    const parsed = new URL(raw);
+    const isHttpLocal =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (parsed.protocol !== 'https:' && !isHttpLocal) {
+      return null;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    let currentHost = '';
+    if (currentOrigin) {
+      try {
+        currentHost = new URL(currentOrigin).hostname.toLowerCase();
+      } catch {
+        currentHost = '';
+      }
+    }
+
+    const isAllowed =
+      (currentHost && host === currentHost) ||
+      TRUSTED_SAUDAS_HOSTS.has(host) ||
+      host.endsWith('.run.app');
+
+    if (!isAllowed) {
+      return null;
+    }
+
+    return `${parsed.pathname || '/'}${parsed.search || ''}${parsed.hash || ''}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Evaluates password strength for real-time Bengali feedback on Password Reset & Registration forms.
+ * Firebase minimum requirement is 6 characters; recommended is 8+ with letters & digits/symbols.
+ */
+export function evaluatePasswordStrength(password: string): PasswordStrengthEvaluation {
+  const value = password || '';
+  const hasMinLength = value.length >= 6;
+  const hasRecommendedLength = value.length >= 8;
+  const hasLetter = /[A-Za-z]/.test(value);
+  const hasDigit = /[0-9]/.test(value);
+  const hasSymbol = /[^A-Za-z0-9\s]/.test(value);
+
+  if (!value) {
+    return {
+      score: 0,
+      labelBn: 'পাসওয়ার্ড লিখুন',
+      barColorClass: 'bg-slate-200',
+      textColorClass: 'text-slate-500',
+      hasMinLength: false,
+      hasRecommendedLength: false,
+      hasLetter: false,
+      hasDigit: false,
+      hasSymbol: false,
+      isValidForSubmit: false,
+    };
+  }
+
+  if (!hasMinLength) {
+    return {
+      score: 1,
+      labelBn: 'অত্যন্ত দুর্বল (কমপক্ষে ৬ অক্ষর প্রয়োজন)',
+      barColorClass: 'bg-red-500',
+      textColorClass: 'text-red-700',
+      hasMinLength: false,
+      hasRecommendedLength: false,
+      hasLetter,
+      hasDigit,
+      hasSymbol,
+      isValidForSubmit: false,
+    };
+  }
+
+  let points = 1;
+  if (hasRecommendedLength) points += 1;
+  if (hasLetter && hasDigit) points += 1;
+  if (hasSymbol || (hasRecommendedLength && /[A-Z]/.test(value) && /[a-z]/.test(value))) {
+    points += 1;
+  }
+
+  const clampedScore = Math.min(4, Math.max(2, points)) as 2 | 3 | 4;
+  if (clampedScore === 2) {
+    return {
+      score: 2,
+      labelBn: 'মোটামুটি (অক্ষর ও সংখ্যা মিশ্রিত করলে আরও নিরাপদ হবে)',
+      barColorClass: 'bg-amber-500',
+      textColorClass: 'text-amber-700',
+      hasMinLength,
+      hasRecommendedLength,
+      hasLetter,
+      hasDigit,
+      hasSymbol,
+      isValidForSubmit: true,
+    };
+  }
+  if (clampedScore === 3) {
+    return {
+      score: 3,
+      labelBn: 'ভালো (নিরাপদ পাসওয়ার্ড)',
+      barColorClass: 'bg-emerald-500',
+      textColorClass: 'text-emerald-700',
+      hasMinLength,
+      hasRecommendedLength,
+      hasLetter,
+      hasDigit,
+      hasSymbol,
+      isValidForSubmit: true,
+    };
+  }
+  return {
+    score: 4,
+    labelBn: 'অত্যন্ত শক্তিশালী',
+    barColorClass: 'bg-emerald-700',
+    textColorClass: 'text-emerald-800',
+    hasMinLength,
+    hasRecommendedLength,
+    hasLetter,
+    hasDigit,
+    hasSymbol,
+    isValidForSubmit: true,
+  };
+}
+

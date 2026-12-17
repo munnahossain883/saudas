@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
@@ -14,10 +16,16 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import {
   AccountExistsWithDifferentCredentialError,
+  AuthServiceError,
   getPendingLinkEmail,
   signInWithEmail,
   signInWithGoogle,
 } from '../../services/authService';
+
+interface LoginLocationState {
+  passwordResetSuccess?: boolean;
+  prefillEmail?: string;
+}
 
 export const LoginPage: React.FC = () => {
   const {
@@ -29,13 +37,26 @@ export const LoginPage: React.FC = () => {
     addToast,
   } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationState = (location.state as LoginLocationState | null) || null;
+  const searchParams = new URLSearchParams(location.search);
+  const passwordResetSuccess =
+    Boolean(locationState?.passwordResetSuccess) ||
+    searchParams.get('passwordReset') === 'success';
 
-  const [email, setEmail] = useState(() => getPendingLinkEmail() || '');
+  const [email, setEmail] = useState(
+    () =>
+      getPendingLinkEmail() ||
+      locationState?.prefillEmail ||
+      searchParams.get('email') ||
+      ''
+  );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [loadingEmail, setLoadingEmail] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorCode, setErrorCode] = useState('');
 
   useEffect(() => {
     if (!authReady || !firebaseUser || membershipLoading) return;
@@ -50,6 +71,7 @@ export const LoginPage: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
+    setErrorCode('');
     setLoadingGoogle(true);
     try {
       const user = await signInWithGoogle();
@@ -59,7 +81,9 @@ export const LoginPage: React.FC = () => {
       if (err instanceof AccountExistsWithDifferentCredentialError && err.email) {
         setEmail(err.email);
       }
+      const code = err instanceof AuthServiceError ? err.code : '';
       const msg = err instanceof Error ? err.message : 'Google সাইন-ইন ব্যর্থ হয়েছে।';
+      setErrorCode(code);
       setErrorMsg(msg);
       addToast({ type: 'error', title: 'সাইন-ইন ব্যর্থ', message: msg });
     } finally {
@@ -70,6 +94,7 @@ export const LoginPage: React.FC = () => {
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setErrorCode('');
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setErrorMsg('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।');
@@ -98,7 +123,9 @@ export const LoginPage: React.FC = () => {
         addToast({ type: 'success', title: 'সফলভাবে সাইন-ইন সম্পন্ন হয়েছে' });
       }
     } catch (err) {
+      const code = err instanceof AuthServiceError ? err.code : '';
       const msg = err instanceof Error ? err.message : 'ইমেইল সাইন-ইন ব্যর্থ হয়েছে।';
+      setErrorCode(code);
       setErrorMsg(msg);
       addToast({ type: 'error', title: 'লগইন ত্রুটি', message: msg });
     } finally {
@@ -120,6 +147,8 @@ export const LoginPage: React.FC = () => {
     );
   }
 
+  const isProviderDisabled = errorCode === 'auth/operation-not-allowed';
+
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-6 sm:py-12">
       <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 shadow-xs space-y-5 sm:space-y-6">
@@ -133,17 +162,47 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
+        {passwordResetSuccess && !errorMsg && (
+          <div
+            role="status"
+            data-testid="login-password-reset-banner"
+            className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium flex items-start gap-2.5"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <span>
+              পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! অনুগ্রহ করে আপনার নতুন পাসওয়ার্ড দিয়ে লগইন করুন।
+            </span>
+          </div>
+        )}
+
         {errorMsg && (
           <div
             role="alert"
-            className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700 font-medium"
+            data-testid="login-error-alert"
+            className={`p-3.5 rounded-xl border text-xs sm:text-sm font-medium space-y-1.5 ${
+              isProviderDisabled
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
           >
-            {errorMsg}
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  isProviderDisabled ? 'text-amber-700' : 'text-red-600'
+                }`}
+              />
+              <span>{errorMsg}</span>
+            </div>
+            {isProviderDisabled && (
+              <p className="text-xs text-amber-900 pl-6">
+                অ্যাডমিন নির্দেশনা: Firebase Console &rarr; Authentication &rarr; Sign-in method &rarr; Email/Password সক্রিয় (Enable) করলে এই ফর্ম দিয়ে সরাসরি লগইন কাজ করবে।
+              </p>
+            )}
           </div>
         )}
 
         {/* Email & Password Form */}
-        <form onSubmit={handleEmailSignIn} className="space-y-4">
+        <form onSubmit={handleEmailSignIn} noValidate className="space-y-4">
           <div>
             <label htmlFor="login-email" className="block text-xs font-bold text-slate-700 mb-1.5">
               ইমেইল ঠিকানা *
@@ -158,19 +217,20 @@ export const LoginPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="example@email.com"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <label htmlFor="login-password" className="text-xs font-bold text-slate-700">
                 পাসওয়ার্ড *
               </label>
               <Link
                 to="/forgot-password"
-                className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                state={{ prefillEmail: email.trim() }}
+                className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1 py-1"
               >
                 <KeyRound className="w-3 h-3" />
                 <span>পাসওয়ার্ড ভুলে গেছেন?</span>
@@ -186,12 +246,12 @@ export const LoginPage: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="আপনার পাসওয়ার্ড লিখুন"
-                className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -202,10 +262,19 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={loadingEmail || loadingGoogle}
-            className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition"
+            className="w-full min-h-[44px] py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition"
           >
-            <span>{loadingEmail ? 'যাচাই করা হচ্ছে...' : 'লগইন করুন'}</span>
-            <ArrowRight className="w-4 h-4" />
+            {loadingEmail ? (
+              <>
+                <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                <span>যাচাই করা হচ্ছে...</span>
+              </>
+            ) : (
+              <>
+                <span>লগইন করুন</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
           </button>
         </form>
 
@@ -220,7 +289,7 @@ export const LoginPage: React.FC = () => {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={loadingGoogle || loadingEmail}
-          className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition"
+          className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition"
         >
           <LogIn className="w-4 h-4 text-emerald-400" />
           <span>{loadingGoogle ? 'Google সংযোগ হচ্ছে...' : 'Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন'}</span>
@@ -230,7 +299,7 @@ export const LoginPage: React.FC = () => {
           <span className="text-slate-600">আপনি কি সাউদাস-এ নতুন?</span>
           <Link
             to="/register"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-bold text-emerald-800 transition"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-bold text-emerald-800 transition"
           >
             <UserPlus className="w-4 h-4" />
             <span>নতুন অ্যাকাউন্ট তৈরি করুন</span>

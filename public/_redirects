@@ -1,0 +1,11 @@
+# Firebase Auth handler & iframe proxy (must precede SPA catch-all)
+/__/auth/action   /index.html   200
+/__/auth/*        https://graphite-aquifer-b5v9p.firebaseapp.com/__/auth/:splat   200
+
+# Dedicated Firebase Auth Action routes
+/auth/action      /index.html   200
+/auth/action/*    /index.html   200
+/reset-password   /index.html   200
+
+# SPA catch-all fallback for client-side routing
+/*                /index.html   200

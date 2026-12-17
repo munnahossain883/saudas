@@ -61,6 +61,11 @@ try {
     dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
   authInstance = getAuth(app);
+  try {
+    authInstance.languageCode = 'bn';
+  } catch {
+    // Ignore read-only languageCode environments
+  }
   storageInstance = getStorage(app);
   initStatus = {
     initialized: true,
